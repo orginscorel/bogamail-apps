@@ -2,7 +2,6 @@
 // Derleme: --dart-define=VITRIN=true ; açılış ekranı: VITRIN_EKRAN ortam değişkeni, Documents/vitrin-ekran.txt
 // ya da --dart-define=VITRIN_EKRAN. Ekranlar: gelen · okuma · yazma · takvim · gorevler · sohbet · birlesik.
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:boga_ortak/boga_ortak.dart';

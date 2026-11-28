@@ -4,7 +4,6 @@
 // IP'ler belgeleme aralıklarındandır (203.0.113.x, 198.51.100.x), alan adları ve kişiler uydurmadır.
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:boga_ortak/boga_ortak.dart';
@@ -43,25 +42,6 @@ Future<String> vitrinEkranOku() async {
 /// [vitrinIcAnahtar] 1440×900 mantıksal içeriği taşır.
 final vitrinAnahtar = GlobalKey();
 final vitrinIcAnahtar = GlobalKey();
-
-Future<String> vitrinEkranOku() async {
-  final env = Platform.environment['VITRIN_EKRAN'];
-  if (env != null && env.isNotEmpty) return env;
-  try {
-    final d = await getApplicationDocumentsDirectory();
-    final f = File('${d.path}/vitrin-ekran.txt');
-    if (await f.exists()) {
-      final s = (await f.readAsString()).trim();
-      if (s.isNotEmpty) return s;
-    }
-  } catch (_) {}
-  try {
-    final p = await SharedPreferences.getInstance();
-    final s = p.getString('vitrin_ekran');
-    if (s != null && s.isNotEmpty) return s;
-  } catch (_) {}
-  return const String.fromEnvironment('VITRIN_EKRAN', defaultValue: 'gelen');
-}
 
 bool get _masaustu => !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
 
