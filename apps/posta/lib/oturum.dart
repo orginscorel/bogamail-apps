@@ -18,6 +18,7 @@ import 'veri/onbellek.dart';
 import 'veri/posta_servisi.dart';
 import 'veri/push_kaydi.dart';
 import 'veri/sohbet_servisi.dart';
+import 'veri/vitrin.dart';
 import 'veri/gorev_hatirlatma.dart';
 
 /// Bu cihazda kayıtlı posta hesabı (GET /api/v1/mail/auth/accounts).
@@ -52,7 +53,7 @@ class KayitliHesap {
 /// Posta uygulamasının tekil durumu.
 class Uyg {
   Uyg._();
-  static final api = BogaApi(uygulama: 'posta', csrfCerezi: 'bm_mail_csrf');
+  static final BogaApi api = vitrinAcik ? VitrinApi() : BogaApi(uygulama: 'posta', csrfCerezi: 'bm_mail_csrf');
   static const pushYolu = '/api/v1/mail/app/push';
   static const pushKonu = 'com.bogahost.posta';
 

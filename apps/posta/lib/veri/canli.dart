@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'vitrin.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -43,6 +44,7 @@ class Canli {
   bool _istenen = false;
 
   void baslat() {
+    if (vitrinAcik) return; // vitrin: ağ akışı yok
     if (_istenen) return;
     _istenen = true;
     _deneme = 0;

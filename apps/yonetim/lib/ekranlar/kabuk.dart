@@ -12,6 +12,7 @@ import 'taklit_islemleri.dart';
 import '../ortak/simgeler.dart';
 import '../veri/arkaplan.dart';
 import '../veri/bildirim.dart';
+import '../veri/vitrin.dart';
 import '../ortak/tablo.dart' show trBuyuk;
 
 /// Ana kabuk: geniş ekranda gruplu yan menü (rozetler, sürüm, çıkış), telefonda alt gezinme çubuğu (ilk dört bölüm)
@@ -40,9 +41,28 @@ class _KabukState extends State<Kabuk> with WidgetsBindingObserver {
     bolumIstegi.addListener(_istek);
     _pushHazirla();
     _arkaplanHazirla();
-    Guncelleme.denetle(Uyg.api);
+    if (!vitrinAcik) Guncelleme.denetle(Uyg.api);
     _rozetleriYenile();
     _rozetSayaci = Timer.periodic(const Duration(minutes: 2), (_) => _rozetleriYenile());
+    if (vitrinAcik) WidgetsBinding.instance.addPostFrameCallback((_) => _vitrinAc());
+  }
+
+  /// Vitrin kipi (mağaza ekran görüntüsü): VITRIN_EKRAN'a göre ilgili bölümü açar (geniş düzende kabuk içinde,
+  /// telefonda alt çubukta yoksa rota olarak), yerleşince masaüstünde ekranı PNG olarak yazar.
+  Future<void> _vitrinAc() async {
+    final ekran = await vitrinEkranOku();
+    if (!mounted) return;
+    final b = switch (ekran) {
+      'sunucular' => Bolum.sunucular,
+      'tehdit' => Bolum.tehdit,
+      'teslimat' => Bolum.teslimatSorunlari,
+      'teslim-teshisi' => Bolum.teslimTeshisi,
+      'posta-kutulari' => Bolum.kutular,
+      'alarmlar' => Bolum.alarmlar,
+      _ => Bolum.ozet,
+    };
+    _ac(b);
+    unawaited(vitrinYakala(ekran));
   }
 
   @override
@@ -89,7 +109,7 @@ class _KabukState extends State<Kabuk> with WidgetsBindingObserver {
   }
 
   Future<void> _pushHazirla() async {
-    if (!Push.destekli) return;
+    if (!Push.destekli || vitrinAcik) return; // vitrin: izin iletişim kutusu görseli bozmasın
     _push = Push.acildi.listen(_bildirimAcildi);
     final ilk = await Push.baslangic();
     if (ilk != null) _bildirimAcildi(ilk);
@@ -99,6 +119,7 @@ class _KabukState extends State<Kabuk> with WidgetsBindingObserver {
 
   /// Bildirim izni tanıtımı, Android ön plan hizmeti / girişte başlat, uygulama içi alarm yoklaması.
   Future<void> _arkaplanHazirla() async {
+    if (vitrinAcik) return; // vitrin: bildirim izni, ön plan hizmeti ve alarm yoklaması yok
     _yerelBildirim = Bildirim.platform.acildi.listen(_yerelAcildi);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;

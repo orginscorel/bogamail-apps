@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:boga_ortak/boga_ortak.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -8,6 +9,8 @@ import 'ekranlar/kabuk.dart';
 import 'oturum.dart';
 import 'veri/arkaplan.dart';
 import 'veri/tercihler.dart';
+import 'veri/vitrin.dart';
+import 'package:window_manager/window_manager.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +22,16 @@ Future<void> main(List<String> args) async {
   await Arkaplan.uygulamaAcildi(args);
   await Uyg.api.baslat();
   Uyg.api.oturumDustu = Uyg.oturumDustu;
+  if (vitrinAcik) {
+    temaKipi.value = ThemeMode.light;
+    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+      try {
+        await windowManager.ensureInitialized();
+        await windowManager.setSize(const Size(1440, 900));
+        await windowManager.center();
+      } catch (_) {}
+    }
+  }
   runApp(const PostaUygulamasi());
 }
 
@@ -37,6 +50,7 @@ class PostaUygulamasi extends StatelessWidget {
         theme: temaKur(Brightness.light),
         darkTheme: temaKur(Brightness.dark),
         themeMode: kip,
+        builder: (c, child) => vitrinSarmal(c, child ?? const SizedBox.shrink()),
         locale: const Locale('tr', 'TR'),
         supportedLocales: const [Locale('tr', 'TR')],
         localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],

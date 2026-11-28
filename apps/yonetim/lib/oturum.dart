@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 
 import 'ekranlar/kabuk.dart';
 import 'veri/arkaplan.dart';
+import 'veri/vitrin.dart';
 
 /// Yönetim uygulamasının tekil durumu.
 class Uyg {
   Uyg._();
-  /// API istemcisi. Testlerde sahte bir [BogaApi] ile değiştirilebilir.
-  static BogaApi api = BogaApi(uygulama: 'yonetim', csrfCerezi: 'bm_csrf');
+  /// API istemcisi. Testlerde sahte bir [BogaApi] ile değiştirilebilir. Vitrin kipinde (mağaza ekran görüntüsü,
+  /// `--dart-define=VITRIN=true`) ağa çıkmayan [VitrinApi] kullanılır.
+  static BogaApi api = vitrinAcik ? VitrinApi() : BogaApi(uygulama: 'yonetim', csrfCerezi: 'bm_csrf');
   static const pushYolu = '/api/v1/app/push';
   static const pushKonu = 'com.bogahost.yonetim';
 

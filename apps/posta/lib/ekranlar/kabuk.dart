@@ -22,6 +22,7 @@ import '../veri/posta_servisi.dart';
 import '../veri/sohbet_servisi.dart';
 import '../veri/tercihler.dart';
 import '../veri/yazma_hazirla.dart';
+import '../veri/vitrin.dart';
 import 'ileti_listesi.dart';
 import 'ayarlar.dart';
 import 'sol_ray.dart';
@@ -122,7 +123,7 @@ class _KabukState extends State<Kabuk> with WidgetsBindingObserver {
     SohbetDurum.ben.baslat();
     BirlesikDurum.ben.addListener(_degisti);
     unawaited(BirlesikDurum.ben.baslat());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _bildirimleriKur());
+    WidgetsBinding.instance.addPostFrameCallback((_) => vitrinAcik ? _vitrinAc() : _bildirimleriKur());
     unawaited(Guncelleme.denetle(Uyg.api));
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) Timer(const Duration(seconds: 1), () => unawaited(webGorunumunuIsit()));
   }
@@ -385,6 +386,38 @@ class _KabukState extends State<Kabuk> with WidgetsBindingObserver {
   void _modulSec(Modul m) {
     _modul = m;
     _acilanlar.add(m);
+  }
+
+  /// Vitrin kipi: istenen ekrana gidip (masaüstünde) kareyi yazar.
+  Future<void> _vitrinAc() async {
+    final ekran = await vitrinEkranOku();
+    // Klasörler ve liste yerleşsin
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (!mounted) return;
+    switch (ekran) {
+      case 'okuma':
+        _iletiAc('m-1');
+      case 'yazma':
+        await yazmaAc(context, YazmaBaslangic(
+          kime: const [Adres('Ayşe Demir', 'ayse.demir@musteri-a.com')],
+          konu: 'Re: DNS kaydı güncellemesi hakkında',
+          metin: 'Merhaba Ayşe Hanım,\n\nA kaydının yayılmasını üç farklı bölgeden kontrol ettik; 185.0.0.10 her yerde dönüyor. SSL doğrulama kaydı da eklendi, sertifika birkaç dakika içinde kurulacak.\n\nBaşka bir şey gerekirse yazmanız yeterli.\n\nİyi çalışmalar,\nElif',
+        ));
+      case 'takvim':
+        setState(() => _modulSec(Modul.takvim));
+      case 'gorevler':
+        setState(() => _modulSec(Modul.gorevler));
+      case 'sohbet':
+        setState(() {
+          _modulSec(Modul.sohbet);
+          _seciliOda = 'r-ekip';
+        });
+      case 'birlesik':
+        _durum.git(const Konum.birlesik());
+      default:
+        break;
+    }
+    unawaited(vitrinYakala(ekran));
   }
 
   /// Paket özelliğine göre görünen bölümler. Sohbet, sunucu 403 feature_disabled döndürünce de gizlenir.

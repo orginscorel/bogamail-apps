@@ -9,6 +9,7 @@ import '../oturum.dart';
 import '../ortak/simgeler.dart';
 import '../veri/arkaplan.dart';
 import '../veri/bildirim.dart';
+import '../veri/vitrin.dart';
 
 const _pilSoruldu = 'yonetim.pil.soruldu';
 bool _buOturumdaSoruldu = false;
@@ -20,7 +21,7 @@ void bildirimTanitimiSifirla() => _buOturumdaSoruldu = false;
 /// Kabuk açıldıktan sonra çağrılır: izin henüz sorulmadıysa tanıtıp sistem penceresini açar; Android'de izin
 /// verildiyse ve uygulama pil kısıtlamasındaysa (bir kez) muafiyet ister. Müşteri görünümünde sorulmaz.
 Future<void> bildirimTanitimi(BuildContext context) async {
-  if (Uyg.taklit != null || _buOturumdaSoruldu) return;
+  if (vitrinAcik || Uyg.taklit != null || _buOturumdaSoruldu) return; // vitrin: sistem izin penceresi görseli bozmasın
   _buOturumdaSoruldu = true;
   var d = await Bildirim.yenile();
   if (!context.mounted) return;
