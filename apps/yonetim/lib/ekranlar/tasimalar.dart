@@ -94,7 +94,7 @@ class TasimaIsi {
   double? get oran => toplam > 0 ? ((biten + atlanan + hatali) / toplam).clamp(0, 1).toDouble() : null;
 
   /// Durdur yalnızca sıradaki / süren işte; duraklatılmış iş Sürdür ile devam eder.
-  bool get durdurulabilir => _etkinDurumlar.contains(durum) && !iptalIstendi;
+  bool get durdurulabilir => (_etkinDurumlar.contains(durum) || durum == 'paused') && !iptalIstendi;
 
   /// Sunucu yalnızca kaynak şifresi saklı, duraklatılmış işi sürdürür.
   bool get surdurulebilir => durum == 'paused' && !iptalIstendi;

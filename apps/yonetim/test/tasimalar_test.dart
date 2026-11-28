@@ -84,7 +84,7 @@ void main() {
       expect(TasimaIsi.coz(_is('j', 'a@x.test', 'cancelled')).yenidenBaslatilabilir, isTrue);
       expect(TasimaIsi.coz(_is('j', 'a@x.test', 'completed')).yenidenBaslatilabilir, isFalse);
       final durak = TasimaIsi.coz(_is('j', 'a@x.test', 'paused'));
-      expect((durak.durdurulabilir, durak.surdurulebilir), (false, true));
+      expect((durak.durdurulabilir, durak.surdurulebilir), (true, true));
       final suren = TasimaIsi.coz(_is('j', 'a@x.test', 'running'));
       expect((suren.durdurulabilir, suren.surdurulebilir), (true, false));
       expect(TasimaIsi.coz(_is('j', 'a@x.test', 'queued')).durdurulabilir, isTrue);
