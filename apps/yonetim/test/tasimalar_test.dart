@@ -60,7 +60,10 @@ Map<String, dynamic> _toplu(Map<String, int> durumlar) => {
 
 void main() {
   setUpAll(() => initializeDateFormatting('tr_TR'));
-  setUp(() => tasimaYenilemeAraligi = const Duration(seconds: 1));
+  setUp(() {
+    tasimaCanliAralik = const Duration(seconds: 1);
+    tasimaSakinAralik = const Duration(seconds: 10);
+  });
 
   group('modeller', () {
     test('toplu durum ve giriş hatası', () {
@@ -135,7 +138,7 @@ void main() {
         },
       });
       Uyg.api = api;
-      await t.pumpWidget(testUygulamasi(const TasimalarEkrani()));
+      await t.pumpWidget(testUygulamasi(const TasimalarEkrani(ilkSekme: 1)));
       await t.pump(const Duration(milliseconds: 300));
       expect(find.text('Örnek Denetim A.Ş.'), findsWidgets);
       expect(find.text('Sürüyor'), findsWidgets);
@@ -185,66 +188,155 @@ void main() {
     });
   }
 
-  testWidgets('Tüm taşımalar: durum çipleri sunucuya gider, Durdur ve Sürdür', (t) async {
+  for (final dar in [false, true]) {
+    testWidgets('Kutular: son işler, sayaçlar süzer, canlı yenileme ve hız, Durdur/Sürdür (${dar ? 'telefon' : 'masaüstü'})', (t) async {
+      ekranBoyutu(t, dar ? const Size(400, 860) : const Size(1400, 900));
+      kullaniciAyarla();
+      final saatBasi = DateTime(2026, 11, 28, 10, 0, 0);
+      var istek = 0;
+      var suruyor = true;
+      tasimaSaati = () => saatBasi.add(Duration(seconds: 2 * istek));
+      addTearDown(() => tasimaSaati = DateTime.now);
+      final api = SahteApi({
+        'GET /api/v1/migration-batches': {'items': <Object>[]},
+        'GET /api/v1/migrations': (Object? _, Map<String, dynamic>? q) {
+          istek++;
+          final hepsi = [
+            {
+              ..._is('j1', 'ali@ornek.test', suruyor ? 'running' : 'completed', toplam: 1000, biten: suruyor ? 20 * istek : 1000),
+              'bytes_done': suruyor ? (2 << 20) * istek : 50 << 20,
+            },
+            _is('j2', 'ayse@ornek.test', 'paused', biten: 5, hata: 'Kaynak sunucu yanıt vermiyor'),
+            _is('j3', 'veli@ornek.test', 'failed', hata: _girisHatasi),
+          ];
+          final sayilar = <String, int>{};
+          for (final j in hepsi) {
+            sayilar.update(j['status'] as String, (n) => n + 1, ifAbsent: () => 1);
+          }
+          final durum = q?['status'] as String?;
+          final l = durum == null ? hepsi : hepsi.where((j) => durum.split(',').contains(j['status'])).toList();
+          return {'items': l, 'total': l.length, 'counts': sayilar};
+        },
+        'POST /api/v1/migrations/j1/cancel': (Object? _, Map<String, dynamic>? _) => _is('j1', 'ali@ornek.test', 'running'),
+        'POST /api/v1/migrations/j2/resume': (Object? _, Map<String, dynamic>? _) => _is('j2', 'ayse@ornek.test', 'queued'),
+      });
+      Uyg.api = api;
+      await t.pumpWidget(testUygulamasi(const TasimalarEkrani()));
+      await t.pump(const Duration(milliseconds: 300));
+      final ilk = api.istekler.firstWhere((i) => i.$2 == '/api/v1/migrations');
+      expect((ilk.$4?['latest'], ilk.$4?['page_size']), ('1', '100'));
+      expect(find.text('Kutular'), findsOneWidget);
+      expect(find.text('Toplu yüklemeler'), findsOneWidget);
+      expect(find.text('Sürüyor 1'), findsOneWidget);
+      expect(find.text('Duraklatıldı 1'), findsOneWidget);
+      expect(find.text('Başarısız 1'), findsOneWidget);
+      expect(find.text('Tümü 3'), findsOneWidget);
+      expect(find.textContaining('Son güncelleme 10:00:02'), findsOneWidget);
+      expect(find.text(_girisHatasi), findsOneWidget);
+      expect(istek, 1);
+
+      // Süren iş var: 1 sn'de bir (testte) yenilenir; ikinci ölçümle hız ve kalan süre görünür.
+      await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(milliseconds: 50));
+      expect(istek, 2);
+      expect(find.textContaining('Son güncelleme 10:00:04'), findsOneWidget);
+      expect(find.textContaining('1,0 MB/sn'), findsOneWidget);
+      expect(find.textContaining('~2 dk kaldı'), findsOneWidget);
+      expect(find.textContaining('40 / 1.000 ileti'), findsOneWidget);
+
+      // Sayaç süzer (sunucuya status gider, sayaçlar süzgeçten bağımsız).
+      await t.tap(find.byKey(const ValueKey('sayac-failed')));
+      await t.pump(const Duration(milliseconds: 200));
+      expect(api.istekler.last.$4?['status'], 'failed');
+      expect(find.text('ali@ornek.test'), findsNothing);
+      expect(find.text('veli@ornek.test'), findsOneWidget);
+      expect(find.text('Sürüyor 1'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('sayac-failed')));
+      await t.pump(const Duration(milliseconds: 200));
+      expect(api.istekler.last.$4?.containsKey('status'), isFalse, reason: 'ikinci dokunuş süzgeci kaldırır');
+
+      // Bitince sakin aralığa (testte 10 sn) geçer.
+      suruyor = false;
+      await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(milliseconds: 50));
+      final sonra = istek;
+      expect(find.text('Sürüyor 0'), findsOneWidget);
+      await t.pump(const Duration(seconds: 3));
+      expect(istek, sonra, reason: 'süren iş yokken 3 sn içinde yenilenmez');
+      await t.pump(const Duration(seconds: 8));
+      await t.pump(const Duration(milliseconds: 50));
+      expect(istek, sonra + 1);
+
+      // Eylemler: duraklatılmışta Sürdür, başarısızda Şifreyi düzelt.
+      if (dar) {
+        expect(find.byKey(const ValueKey('surdur-j2')), findsOneWidget);
+        expect(find.byKey(const ValueKey('yeniden-j3')), findsOneWidget);
+        await t.ensureVisible(find.byKey(const ValueKey('surdur-j2')));
+        await t.pump(const Duration(milliseconds: 100));
+        await t.tap(find.byKey(const ValueKey('surdur-j2')));
+      } else {
+        // Tamamlanan işin menüsü yok: ilk menü duraklatılmış işin.
+        await t.tap(find.byTooltip('İşlemler').first);
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pump(const Duration(milliseconds: 400));
+        await t.tap(find.text('Sürdür').last);
+      }
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(api.istendi('POST', '/api/v1/migrations/j2/resume'), isTrue);
+
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 15));
+    });
+  }
+
+  testWidgets('Durdur onay ister (Kutular, süren iş)', (t) async {
     ekranBoyutu(t, const Size(1400, 900));
     kullaniciAyarla();
     final api = SahteApi({
       'GET /api/v1/migration-batches': {'items': <Object>[]},
-      'GET /api/v1/migrations': (Object? _, Map<String, dynamic>? q) {
-        final hepsi = [
-          _is('j1', 'ali@ornek.test', 'running', biten: 10, toplu: null),
-          _is('j2', 'ayse@ornek.test', 'paused', biten: 5, hata: 'Kaynak sunucu yanıt vermiyor', toplu: null),
-          _is('j3', 'veli@ornek.test', 'failed', hata: _girisHatasi, toplu: null),
-        ];
-        // Eski sunucu gibi süzgeci yok sayar: uygulama yerelde de süzmeli.
-        return {'items': hepsi, 'total': hepsi.length};
+      'GET /api/v1/migrations': {
+        'items': [_is('j1', 'ali@ornek.test', 'running', biten: 10)],
+        'total': 1,
+        'counts': {'running': 1},
       },
       'POST /api/v1/migrations/j1/cancel': (Object? _, Map<String, dynamic>? _) => _is('j1', 'ali@ornek.test', 'running'),
-      'POST /api/v1/migrations/j2/resume': (Object? _, Map<String, dynamic>? _) => _is('j2', 'ayse@ornek.test', 'queued'),
     });
     Uyg.api = api;
-    await t.pumpWidget(testUygulamasi(const TasimalarEkrani(ilkSekme: 1)));
+    await t.pumpWidget(testUygulamasi(const TasimalarEkrani()));
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.text('ali@ornek.test'), findsOneWidget);
-    expect(find.text('ayse@ornek.test'), findsOneWidget);
-
-    await t.tap(find.byKey(const ValueKey('durum-failed')));
-    await t.pump(const Duration(milliseconds: 300));
-    final son = api.istekler.lastWhere((i) => i.$2 == '/api/v1/migrations');
-    expect(son.$4?['status'], 'failed');
-    expect(find.text('ali@ornek.test'), findsNothing);
-    expect(find.text('veli@ornek.test'), findsOneWidget);
-
-    await t.tap(find.byKey(const ValueKey('durum-')));
-    await t.pump(const Duration(milliseconds: 300));
-    expect(api.istekler.lastWhere((i) => i.$2 == '/api/v1/migrations').$4?.containsKey('status'), isFalse);
-
-    // Satır menüsü: süren işte Durdur (onaylı), duraklatılmışta Sürdür.
-    Future<void> menu(int sira, String eylem) async {
-      await t.tap(find.byTooltip('İşlemler').at(sira));
-      await t.pump(const Duration(milliseconds: 400));
-      await t.pump(const Duration(milliseconds: 400));
-      await t.tap(find.text(eylem).last);
-      await t.pump(const Duration(milliseconds: 400));
-      await t.pump(const Duration(milliseconds: 400));
-    }
-
-    await menu(1, 'Sürdür');
-    expect(api.istendi('POST', '/api/v1/migrations/j2/resume'), isTrue);
-    await menu(0, 'Durdur');
+    await t.tap(find.byTooltip('İşlemler').first);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Durdur').last);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400));
     expect(api.istendi('POST', '/api/v1/migrations/j1/cancel'), isFalse, reason: 'önce onay istenir');
     await t.tap(find.widgetWithText(FilledButton, 'Durdur'));
     await t.pump(const Duration(milliseconds: 400));
     await t.pump(const Duration(milliseconds: 400));
     expect(api.istendi('POST', '/api/v1/migrations/j1/cancel'), isTrue);
-    await menu(2, 'Şifreyi düzeltip yeniden başlat');
-    expect(find.byKey(const ValueKey('tasima-sifre')), findsOneWidget);
-    await t.tap(find.text('Vazgeç'));
-    await t.pump(const Duration(milliseconds: 400));
-    await t.pump(const Duration(seconds: 2));
-
     await t.pumpWidget(const SizedBox());
-    await t.pump(const Duration(seconds: 5));
+    await t.pump(const Duration(seconds: 15));
+  });
+
+  testWidgets('Toplu yüklemeler geçmiş sekmesi Kutular\'a yönlendirir', (t) async {
+    ekranBoyutu(t, const Size(1400, 900));
+    kullaniciAyarla();
+    Uyg.api = SahteApi({
+      'GET /api/v1/migration-batches': {
+        'items': [
+          _toplu({'completed': 3}),
+        ],
+      },
+      'GET /api/v1/migrations': {'items': <Object>[], 'total': 0, 'counts': <String, int>{}},
+    });
+    await t.pumpWidget(testUygulamasi(const TasimalarEkrani(ilkSekme: 1)));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Kutular sekmesine bakın'), findsOneWidget);
+    expect(find.text('mail.eski-sunucu.test'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 15));
   });
 
   for (final dar in [false, true]) {

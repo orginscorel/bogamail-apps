@@ -268,7 +268,7 @@ class _KutuDetayState extends State<KutuDetay> {
             Baslik(
               'IMAP taşımaları',
               sag: TextButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TasimalarEkrani(ilkSekme: 1))),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TasimalarEkrani())),
                 child: const Text('Tüm taşımalar'),
               ),
             ),

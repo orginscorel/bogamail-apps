@@ -1,3 +1,12 @@
+## 1.7.7
+
+**Yönetim — Taşımalar: kutu başına canlı görünüm**
+- Taşımalar artık "Kutular" görünümüyle açılır: her posta kutusu bir kez, en son taşımasıyla listelenir (yeniden denemeler eski denemelerin yerini alır; birden çok toplu yükleme kafa karıştırmaz). Ortaklar müşteriye göre süzer, satırda müşteri adı görünür.
+- Üstte dokunulabilir sayaçlar: Sürüyor, Sırada, Duraklatıldı, Başarısız, Tamamlandı (dokununca süzer, yeniden dokununca kaldırır).
+- Her satırda durum, ilerleme çubuğu, aktarılan / toplam ileti ve boyut, sürerken hız ve tahmini kalan süre, son hata (kırmızı) ve işlemler (Durdur, Sürdür, Yeniden başlat / Şifreyi düzeltip yeniden başlat).
+- Süren ya da sıradaki iş varken 3 saniyede bir, yokken 30 saniyede bir yenilenir; "Son güncelleme ss:dd:sn" gösterilir. Sunucu yeniden başladığında süren işler kısa süre "Sırada" görünebilir.
+- "Toplu yüklemeler" ikinci sekmede geçmiş olarak kalır.
+
 ## 1.7.6
 
 **Yönetim — Taşımaları yeniden başlatma**

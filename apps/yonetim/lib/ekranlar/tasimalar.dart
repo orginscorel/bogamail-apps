@@ -1,15 +1,17 @@
 // Taşımalar: IMAP taşıma işleri (sunucu: internal/api/migration.go, migration_bulk.go).
 //   GET /api/v1/migration-batches (?org)            toplu taşımalar
 //   GET /api/v1/migration-batches/{id}               toplu taşıma + kutu kutu işler
-//   GET /api/v1/migrations (?status, ?org, sayfalı)  tüm taşımalar (tek kutu taşımaları da)
+//   GET /api/v1/migrations?latest=1 (?status, ?org)  kutu başına en son iş + durum sayaçları (counts)
 //   GET /api/v1/migrations/{id}                      iş + klasörler
 //   POST /api/v1/migrations/{id}/cancel | resume     Durdur / Sürdür (mailboxes.manage)
-// Kuyrukta ya da sürmekte olan iş varken görünüm 5 sn'de bir kendini yeniler.
+// Kuyrukta ya da sürmekte olan iş varken görünüm 3 sn'de bir, değilken 30 sn'de bir kendini yeniler.
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:boga_ortak/boga_ortak.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../oturum.dart';
 import '../ortak/bilesenler.dart';
@@ -22,8 +24,9 @@ import '../veri/json.dart';
 import 'kutu_islemleri.dart';
 import 'tasima_toplu_yeniden.dart';
 
-/// Canlı görünümlerin yenilenme aralığı (testler kısaltabilir).
-Duration tasimaYenilemeAraligi = const Duration(seconds: 5);
+/// Yenileme aralıkları (testler kısaltabilir): süren / sıradaki iş varken canlı, yoksa sakin.
+Duration tasimaCanliAralik = const Duration(seconds: 3);
+Duration tasimaSakinAralik = const Duration(seconds: 30);
 
 const _etkinDurumlar = {'queued', 'running'};
 
@@ -243,12 +246,18 @@ Future<void> tasimaAc(BuildContext context, TasimaIsi j, {VoidCallback? degisti}
 
 /// Bir taşıma işinin satırı: adres, durum, ilerleme, son hata ve işlemler (kart ve liste ortak).
 class TasimaSatiri extends StatelessWidget {
-  const TasimaSatiri({super.key, required this.j, required this.degisti, this.baslik, this.onTap});
+  const TasimaSatiri({super.key, required this.j, required this.degisti, this.baslik, this.altBaslik, this.hiz, this.onTap});
   final TasimaIsi j;
   final VoidCallback degisti;
 
   /// Varsayılan: kutu adresi.
   final String? baslik;
+
+  /// Kaynağın önünde gösterilir (ör. müşteri adı).
+  final String? altBaslik;
+
+  /// Ölçülen hız / kalan süre.
+  final String? hiz;
   final VoidCallback? onTap;
 
   @override
@@ -306,7 +315,7 @@ class TasimaSatiri extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
                       ),
                       Text(
-                        '${j.kullanici} @ ${j.sunucu}',
+                        [?altBaslik, '${j.kullanici} @ ${j.sunucu}'].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: r.silik, fontSize: 12),
@@ -321,7 +330,10 @@ class TasimaSatiri extends StatelessWidget {
             const SizedBox(height: 8),
             _ilerleme(context, j.oran, etkin: j.etkin),
             const SizedBox(height: 4),
-            Text([_iletiOzeti(j), if (j.eklenme != null) goreliZaman(j.eklenme)].join(' · '), style: TextStyle(color: r.silik, fontSize: 12)),
+            Text(
+              [_iletiOzeti(j), ?hiz, if (hiz == null && j.eklenme != null) goreliZaman(j.eklenme)].join(' · '),
+              style: TextStyle(color: r.silik, fontSize: 12),
+            ),
             if (j.sonHata.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -344,7 +356,7 @@ mixin _CanliYenileme<T extends StatefulWidget> on State<T> {
 
   void canliKur() {
     if (canli) {
-      _zamanlayici ??= Timer.periodic(tasimaYenilemeAraligi, (_) {
+      _zamanlayici ??= Timer.periodic(tasimaCanliAralik, (_) {
         if (mounted) sessizYenile();
       });
     } else {
@@ -360,70 +372,143 @@ mixin _CanliYenileme<T extends StatefulWidget> on State<T> {
   }
 }
 
+// ---- hız ölçümü ----
+
+/// Saat (testler değiştirir): son güncelleme ve hız ölçümü buna göre.
+DateTime Function() tasimaSaati = DateTime.now;
+
+String _sureYaz(double sn) {
+  if (sn < 60) return '${sn.ceil()} sn';
+  if (sn < 3600) return '${(sn / 60).ceil()} dk';
+  final sa = sn ~/ 3600, dk = ((sn % 3600) / 60).round();
+  return dk == 0 ? '$sa sa' : '$sa sa $dk dk';
+}
+
+/// Süren işlerin hızını ardışık yenilemeler arasındaki aktarılan bayt / ileti farkından ölçer.
+class TasimaHizOlcer {
+  final _son = <String, (DateTime, int, int)>{};
+  final _hiz = <String, (double, double)>{}; // bayt/sn, ileti/sn
+
+  void olc(Iterable<TasimaIsi> isler) {
+    final simdi = tasimaSaati();
+    for (final j in isler) {
+      final islenen = j.biten + j.atlanan + j.hatali;
+      final once = _son[j.id];
+      if (j.durum != 'running') {
+        _hiz.remove(j.id);
+      } else if (once != null) {
+        final sn = simdi.difference(once.$1).inMilliseconds / 1000;
+        if (sn >= 1 && (j.bayt > once.$2 || islenen > once.$3)) {
+          _hiz[j.id] = (max(0, j.bayt - once.$2) / sn, max(0, islenen - once.$3) / sn);
+        }
+      }
+      if (once == null || j.bayt != once.$2 || islenen != once.$3 || j.durum != 'running') _son[j.id] = (simdi, j.bayt, islenen);
+    }
+  }
+
+  /// "1,2 MB/sn · ~4 dk kaldı" (ölçüm yoksa null).
+  String? metin(TasimaIsi j) {
+    final h = _hiz[j.id];
+    if (h == null || j.durum != 'running') return null;
+    final kalan = j.toplam - (j.biten + j.atlanan + j.hatali);
+    return ['${boyutYaz(h.$1.round())}/sn', if (h.$2 > 0 && j.toplam > 0 && kalan > 0) '~${_sureYaz(kalan / h.$2)} kaldı'].join(' · ');
+  }
+}
+
 // ---- ana ekran ----
 
 class TasimalarEkrani extends StatefulWidget {
   const TasimalarEkrani({super.key, this.ilkSekme = 0});
+
+  /// 0: Kutular (canlı, kutu başına son iş), 1: Toplu yüklemeler (geçmiş).
   final int ilkSekme;
   @override
   State<TasimalarEkrani> createState() => _TasimalarEkraniState();
 }
 
-const _durumSecenekleri = <(String, String)>[
-  ('', 'Tümü'),
-  ('queued,running', 'Sürenler'),
+/// Özet çubuğundaki sayaçlar (sırasıyla).
+const _sayaclar = <(String, String)>[
+  ('running', 'Sürüyor'),
+  ('queued', 'Sırada'),
   ('paused', 'Duraklatıldı'),
   ('failed', 'Başarısız'),
   ('completed', 'Tamamlandı'),
   ('cancelled', 'İptal edildi'),
 ];
 
-class _TasimalarEkraniState extends State<TasimalarEkrani> with _CanliYenileme {
+class _TasimalarEkraniState extends State<TasimalarEkrani> {
   (String, String)? _org; // (id, ad): ortaklar için müşteri süzgeci
   String _durum = '';
+  Map<String, int> _sayilar = {};
+  DateTime? _guncelleme;
+  final _olcer = TasimaHizOlcer();
+  Timer? _zamanlayici;
+
+  late final _kutular = SayfaYukleyici<TasimaIsi>((s, b) async {
+    final v = harita(
+      await Uyg.api.get(
+        '/api/v1/migrations',
+        q: {
+          'latest': '1',
+          'page': '$s',
+          'page_size': '$b',
+          'sort': 'created_at',
+          'order': 'desc',
+          'status': ?(_durum.isEmpty ? null : _durum),
+          'org': ?_org?.$1,
+        },
+      ),
+    );
+    final sayfa = Sayfa.coz(v, TasimaIsi.coz);
+    _sayilar = {for (final e in harita(v['counts']).entries) e.key: tamsayi(e.value)};
+    _olcer.olc(sayfa.ogeler);
+    _guncelleme = tasimaSaati();
+    return sayfa;
+  }, sayfaBoyu: 100)..addListener(_zamanla);
 
   late final _toplular = SayfaYukleyici.yerel<TopluTasima>(() async {
     final v = await Uyg.api.get('/api/v1/migration-batches', q: {'org': ?_org?.$1});
     return haritalar(harita(v)['items']).map(TopluTasima.coz).where((b) => _org == null || b.orgId == _org!.$1).toList();
-  })..addListener(canliKur);
-
-  late final _isler = SayfaYukleyici<TasimaIsi>((s, b) async {
-    final v = await Uyg.api.get(
-      '/api/v1/migrations',
-      q: {'page': '$s', 'page_size': '$b', 'sort': 'created_at', 'order': 'desc', 'status': ?(_durum.isEmpty ? null : _durum), 'org': ?_org?.$1},
-    );
-    final sayfa = Sayfa.coz(v, TasimaIsi.coz);
-    // Süzgeci tanımayan eski sunucuda da doğru görünsün diye yerelde de süzülür.
-    final durumlar = _durum.isEmpty ? null : _durum.split(',').toSet();
-    final l = sayfa.ogeler.where((j) => (durumlar == null || durumlar.contains(j.durum)) && (_org == null || j.orgId == _org!.$1)).toList();
-    return Sayfa(l, l.length == sayfa.ogeler.length ? sayfa.toplam : l.length);
-  }, sayfaBoyu: 50)..addListener(canliKur);
+  });
 
   @override
   void initState() {
     super.initState();
+    _kutular.yenile();
     _toplular.yenile();
-    _isler.yenile();
   }
 
   @override
   void dispose() {
+    _zamanlayici?.cancel();
+    _kutular.dispose();
     _toplular.dispose();
-    _isler.dispose();
     super.dispose();
   }
 
-  @override
-  bool get canli => _toplular.ogeler.any((b) => b.etkin) || _isler.ogeler.any((j) => j.etkin);
+  /// Süren / sıradaki iş varken (süzgeçten bağımsız sayaçlara göre) canlı.
+  bool get _canli => (_sayilar['running'] ?? 0) + (_sayilar['queued'] ?? 0) > 0 || _kutular.ogeler.any((j) => j.etkin);
 
-  @override
-  Future<void> sessizYenile() async {
-    if (!_toplular.yukleniyor) await _toplular.yenile();
-    if (!_isler.yukleniyor && _isler.sayfa <= 1) await _isler.yenile();
+  /// Her yüklemeden sonra bir sonraki yenilemeyi kurar: canlıyken 3 sn, değilken 30 sn.
+  void _zamanla() {
+    if (_kutular.yukleniyor || !mounted) return;
+    _zamanlayici?.cancel();
+    _zamanlayici = Timer(_canli ? tasimaCanliAralik : tasimaSakinAralik, () {
+      if (!mounted || _kutular.yukleniyor) return;
+      // Telefonda ilerleyen sayfalar eklenmişse liste sıfırlanmasın; tablo kendi sayfasını yeniler.
+      if (_kutular.sayfa <= 1) {
+        _kutular.yenile();
+      } else if (context.genis) {
+        _kutular.sayfaGit(_kutular.sayfa);
+      } else {
+        _zamanla();
+      }
+      if (_toplular.ogeler.any((b) => b.etkin) && !_toplular.yukleniyor) _toplular.yenile();
+    });
   }
 
   Future<void> _hepsiniYenile() async {
-    await Future.wait([_toplular.yenile(), _isler.yenile()]);
+    await Future.wait([_kutular.yenile(), _toplular.yenile()]);
   }
 
   Future<void> _musteriSec() async {
@@ -438,46 +523,190 @@ class _TasimalarEkraniState extends State<TasimalarEkrani> with _CanliYenileme {
     _hepsiniYenile();
   }
 
-  Widget? _ust(BuildContext context, {bool durumlu = false}) {
-    final ortak = !Uyg.musteri;
-    if (!ortak && !durumlu) return null;
+  void _durumSec(String d) {
+    setState(() => _durum = _durum == d ? '' : d);
+    _kutular.yenile();
+  }
+
+  Widget _musteriCipi(BuildContext context) {
     final r = context.r;
-    return FiltreCubugu(
-      filtreler: [
-        if (ortak)
-          ActionChip(
-            avatar: Icon(SimgelerKalin.apartment, size: 16, color: _org != null ? r.vurgu : r.soluk),
-            label: Text(_org?.$2 ?? 'Müşteri'),
-            onPressed: _musteriSec,
-          ),
-        if (durumlu)
-          for (final (d, e) in _durumSecenekleri)
-            ChoiceChip(
-              key: ValueKey('durum-$d'),
-              label: Text(e),
-              selected: _durum == d,
-              onSelected: (_) {
-                setState(() => _durum = d);
-                _isler.yenile();
-              },
+    return ActionChip(
+      key: const ValueKey('musteri-sec'),
+      avatar: Icon(SimgelerKalin.apartment, size: 16, color: _org != null ? r.vurgu : r.soluk),
+      label: Text(_org?.$2 ?? 'Müşteri'),
+      onPressed: _musteriSec,
+    );
+  }
+
+  /// Özet çubuğu: dokunulabilir durum sayaçları, son güncelleme.
+  Widget _ozet(BuildContext context) => ListenableBuilder(
+    listenable: _kutular,
+    builder: (context, _) {
+      final r = context.r;
+      final toplam = _sayilar.values.fold(0, (a, b) => a + b);
+      final saat = _guncelleme == null ? null : DateFormat('HH:mm:ss').format(_guncelleme!);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(context.genis ? 16 : 12, 10, context.genis ? 16 : 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (!Uyg.musteri) _musteriCipi(context),
+                ChoiceChip(key: const ValueKey('sayac-'), label: Text('Tümü $toplam'), selected: _durum.isEmpty, onSelected: (_) => _durumSec('')),
+                for (final (d, e) in _sayaclar)
+                  if (d != 'cancelled' || (_sayilar[d] ?? 0) > 0)
+                    ChoiceChip(
+                      key: ValueKey('sayac-$d'),
+                      avatar: CircleAvatar(radius: 5, backgroundColor: tasimaRengi(d)),
+                      label: Text('$e ${_sayilar[d] ?? 0}'),
+                      selected: _durum == d,
+                      onSelected: (_) => _durumSec(d),
+                    ),
+              ],
             ),
+            const SizedBox(height: 6),
+            Text(
+              [
+                if (saat != null) 'Son güncelleme $saat',
+                _canli ? '${tasimaCanliAralik.inSeconds} sn\'de bir yenilenir' : '${tasimaSakinAralik.inSeconds} sn\'de bir yenilenir',
+                'her kutunun en son taşıması gösterilir',
+              ].join(' · '),
+              key: const ValueKey('son-guncelleme'),
+              style: TextStyle(color: r.silik, fontSize: 12),
+            ),
+            if (_org != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(label: Text('Müşteri: ${_org!.$2}'), onDeleted: _musteriKaldir),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  List<SatirEylemi> _eylemler(TasimaIsi j) => [
+    if (Uyg.yetki('mailboxes.manage')) ...[
+      if (j.surdurulebilir)
+        SatirEylemi(Simgeler.playCircleOutline, 'Sürdür', () async {
+          if (await tasimaSurdur(j)) _kutular.yenile();
+        }),
+      if (j.yenidenBaslatilabilir)
+        SatirEylemi(j.girisHatasi ? Simgeler.key : Simgeler.refresh, j.yenidenEtiketi, () async {
+          if (await tasimaYenidenBaslat(context, j)) _kutular.yenile();
+        }),
+      if (j.durdurulabilir)
+        SatirEylemi(Simgeler.stopCircle, 'Durdur', () async {
+          if (await tasimaDurdur(context, j)) _kutular.yenile();
+        }, tehlikeli: true),
+    ],
+  ];
+
+  Widget _kutuTablo(BuildContext context) {
+    final ortak = !Uyg.musteri;
+    return VeriTablosu<TasimaIsi>(
+      yukleyici: _kutular,
+      bosMetin: _durum.isEmpty ? 'Henüz taşıma yok. Posta kutusunun ayrıntısında "IMAP ile taşı" ile başlatılır.' : 'Bu durumda kutu yok.',
+      bosIkon: Simgeler.moveDown,
+      ust: _ozet(context),
+      onTap: (j) => tasimaAc(context, j, degisti: _kutular.yenile),
+      eylemler: _eylemler,
+      sutunlar: [
+        Sutun(
+          'Posta kutusu',
+          esnek: 4,
+          hucre: (_, j) => IkiSatir(j.kutuAdresi, alt: [if (ortak && j.orgAdi.isNotEmpty) j.orgAdi, '${j.kullanici} @ ${j.sunucu}'].join(' · ')),
+        ),
+        Sutun(
+          'İlerleme',
+          esnek: 5,
+          hucre: (c, j) {
+            final hiz = _olcer.metin(j);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  [_iletiOzeti(j), ?hiz].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: c.r.soluk),
+                ),
+                const SizedBox(height: 4),
+                _ilerleme(c, j.oran, etkin: j.etkin),
+                if (j.sonHata.isNotEmpty)
+                  Text(
+                    j.sonHata,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Marka.gul),
+                  ),
+              ],
+            );
+          },
+        ),
+        Sutun('Başlama', esnek: 2, hucre: (_, j) => SolukMetin(kisaZaman(j.baslama ?? j.eklenme))),
+        Sutun('Durum', genislik: 130, hucre: (_, j) => _sigdir(tasimaRozeti(j))),
       ],
-      etkinler: [if (_org != null) EtkinFiltre('Müşteri: ${_org!.$2}', _musteriKaldir, ikon: Simgeler.apartment)],
+      kart: (c, j) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Kutu(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: TasimaSatiri(
+            j: j,
+            hiz: _olcer.metin(j),
+            altBaslik: ortak && j.orgAdi.isNotEmpty ? j.orgAdi : null,
+            degisti: _kutular.yenile,
+            onTap: () => tasimaAc(c, j, degisti: _kutular.yenile),
+          ),
+        ),
+      ),
     );
   }
 
   void _topluAc(TopluTasima b) async {
-    await sayfaAc(context, b.orgAdi.isEmpty ? 'Toplu taşıma' : b.orgAdi, TopluTasimaAyrinti(id: b.id));
+    await sayfaAc(context, b.orgAdi.isEmpty ? 'Toplu yükleme' : b.orgAdi, TopluTasimaAyrinti(id: b.id));
     if (mounted) _hepsiniYenile();
   }
 
   Widget _topluTablo(BuildContext context) {
     final ortak = !Uyg.musteri;
+    final r = context.r;
     return VeriTablosu<TopluTasima>(
       yukleyici: _toplular,
-      bosMetin: 'Henüz toplu taşıma yok. Web panelinde Posta Kutuları › Toplu taşıma ile listeden başlatılır.',
+      bosMetin: 'Henüz toplu yükleme yok. Web panelinde Posta Kutuları › Toplu taşıma ile listeden başlatılır.',
       bosIkon: Simgeler.moveDown,
-      ust: _ust(context),
+      ust: Padding(
+        padding: EdgeInsets.fromLTRB(context.genis ? 16 : 12, 10, context.genis ? 16 : 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Bant(
+              'Geçmiş: her toplu yükleme (ve her "Başarısızları yeniden başlat") ayrı bir kayıttır. Kutuların güncel, canlı durumu için Kutular sekmesine bakın.',
+              ikon: Simgeler.infoOutline,
+            ),
+            if (ortak) ...[const SizedBox(height: 8), Align(alignment: Alignment.centerLeft, child: _musteriCipi(context))],
+            if (_org != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(
+                    label: Text('Müşteri: ${_org!.$2}', style: TextStyle(color: r.metin)),
+                    onDeleted: _musteriKaldir,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
       onTap: _topluAc,
       sutunlar: [
         if (ortak) Sutun('Müşteri', esnek: 3, hucre: (_, b) => Text(b.orgAdi, maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -536,78 +765,6 @@ class _TasimalarEkraniState extends State<TasimalarEkrani> with _CanliYenileme {
     style: const TextStyle(fontSize: 12.5),
   );
 
-  Widget _isTablo(BuildContext context) {
-    final ortak = !Uyg.musteri;
-    return VeriTablosu<TasimaIsi>(
-      yukleyici: _isler,
-      bosMetin: _durum.isEmpty ? 'Henüz taşıma yok. Posta kutusunun ayrıntısında "IMAP ile taşı" ile başlatılır.' : 'Bu durumda taşıma yok.',
-      bosIkon: Simgeler.moveDown,
-      ust: _ust(context, durumlu: true),
-      onTap: (j) => tasimaAc(context, j, degisti: _hepsiniYenile),
-      sutunlar: [
-        Sutun(
-          'Posta kutusu',
-          esnek: 4,
-          hucre: (_, j) => IkiSatir(j.kutuAdresi, alt: [if (ortak && j.orgAdi.isNotEmpty) j.orgAdi, '${j.kullanici} @ ${j.sunucu}'].join(' · ')),
-        ),
-        Sutun(
-          'İlerleme',
-          esnek: 4,
-          hucre: (c, j) => Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _iletiOzeti(j),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: c.r.soluk),
-              ),
-              const SizedBox(height: 4),
-              _ilerleme(c, j.oran, etkin: j.etkin),
-              if (j.sonHata.isNotEmpty)
-                Text(
-                  j.sonHata,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Marka.gul),
-                ),
-            ],
-          ),
-        ),
-        Sutun('Oluşturma', esnek: 2, hucre: (_, j) => SolukMetin(kisaZaman(j.eklenme))),
-        Sutun('Durum', genislik: 130, hucre: (_, j) => _sigdir(tasimaRozeti(j))),
-      ],
-      eylemler: (j) => [
-        if (Uyg.yetki('mailboxes.manage')) ...[
-          if (j.surdurulebilir)
-            SatirEylemi(Simgeler.playCircleOutline, 'Sürdür', () async {
-              if (await tasimaSurdur(j)) _isler.yenile();
-            }),
-          if (j.yenidenBaslatilabilir)
-            SatirEylemi(j.girisHatasi ? Simgeler.key : Simgeler.refresh, j.yenidenEtiketi, () async {
-              if (await tasimaYenidenBaslat(context, j)) _isler.yenile();
-            }),
-          if (j.durdurulabilir)
-            SatirEylemi(Simgeler.stopCircle, 'Durdur', () async {
-              if (await tasimaDurdur(context, j)) _isler.yenile();
-            }, tehlikeli: true),
-        ],
-      ],
-      kart: (c, j) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Kutu(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: TasimaSatiri(
-            j: j,
-            degisti: _hepsiniYenile,
-            onTap: () => tasimaAc(c, j, degisti: _hepsiniYenile),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
@@ -615,23 +772,32 @@ class _TasimalarEkraniState extends State<TasimalarEkrani> with _CanliYenileme {
       initialIndex: widget.ilkSekme,
       child: Iskelet(
         baslik: 'Taşımalar',
-        alt: 'IMAP ile posta taşıma işleri ve ilerlemeleri',
+        alt: 'Kutu başına en son IMAP taşıması, canlı ilerleme',
         yenile: _hepsiniYenile,
         sekmeler: const TabBar(
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: [
-            Tab(text: 'Toplu taşımalar'),
-            Tab(text: 'Tüm taşımalar'),
+            Tab(text: 'Kutular'),
+            Tab(text: 'Toplu yüklemeler'),
           ],
         ),
-        govde: TabBarView(children: [_topluTablo(context), _isTablo(context)]),
+        govde: TabBarView(children: [_kutuTablo(context), _topluTablo(context)]),
       ),
     );
   }
 }
 
 // ---- toplu taşıma ayrıntısı ----
+
+const _durumSecenekleri = <(String, String)>[
+  ('', 'Tümü'),
+  ('queued,running', 'Sürenler'),
+  ('paused', 'Duraklatıldı'),
+  ('failed', 'Başarısız'),
+  ('completed', 'Tamamlandı'),
+  ('cancelled', 'İptal edildi'),
+];
 
 class TopluTasimaAyrinti extends StatefulWidget {
   const TopluTasimaAyrinti({super.key, required this.id});
