@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:yonetim/ekranlar/bolumler.dart';
 import 'package:yonetim/ekranlar/kutu_detay.dart';
+import 'package:yonetim/ekranlar/tasima_toplu_yeniden.dart';
 import 'package:yonetim/ekranlar/tasimalar.dart';
 import 'package:yonetim/oturum.dart';
 import 'package:yonetim/veri/modeller.dart';
@@ -73,6 +74,28 @@ void main() {
       expect(TasimaIsi.coz(_is('j', 'a@x.test', 'failed', hata: 'Klasör açılamadı')).girisHatasi, isFalse);
       expect(TasimaIsi.coz(_is('j', 'a@x.test', 'paused')).surdurulebilir, isTrue);
       expect(TasimaIsi.coz(_is('j', 'a@x.test', 'running', biten: 25)).oran, .25);
+    });
+
+    test('yeniden başlatma ve Durdur/Sürdür kuralları', () {
+      final zaman = TasimaIsi.coz(_is('j', 'a@x.test', 'failed', hata: 'Kaynak sunucuya bağlanılamadı: zaman aşımı'));
+      expect((zaman.yenidenBaslatilabilir, zaman.yenidenEtiketi), (true, 'Yeniden başlat'));
+      final giris = TasimaIsi.coz(_is('j', 'a@x.test', 'failed', hata: _girisHatasi));
+      expect(giris.yenidenEtiketi, 'Şifreyi düzeltip yeniden başlat');
+      expect(TasimaIsi.coz(_is('j', 'a@x.test', 'cancelled')).yenidenBaslatilabilir, isTrue);
+      expect(TasimaIsi.coz(_is('j', 'a@x.test', 'completed')).yenidenBaslatilabilir, isFalse);
+      final durak = TasimaIsi.coz(_is('j', 'a@x.test', 'paused'));
+      expect((durak.durdurulabilir, durak.surdurulebilir), (false, true));
+      final suren = TasimaIsi.coz(_is('j', 'a@x.test', 'running'));
+      expect((suren.durdurulabilir, suren.surdurulebilir), (true, false));
+      expect(TasimaIsi.coz(_is('j', 'a@x.test', 'queued')).durdurulabilir, isTrue);
+    });
+
+    test('CSV tırnaklama', () {
+      expect(csvAlani('a"b,c;d'), '"a""b,c;d"');
+      expect(
+        tasimaCsv([('ali@x.test', 'ali', 'p,1;"q"'), ('veli@x.test', 'v', 'düz')]),
+        'mailbox_address,source_username,source_password\n"ali@x.test","ali","p,1;""q"""\n"veli@x.test","v","düz"',
+      );
     });
 
     test('Taşımalar bölümü posta kutularını gören rollere görünür', () {
@@ -223,6 +246,115 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 5));
   });
+
+  for (final dar in [false, true]) {
+    testWidgets('Başarısızları yeniden başlat: aynı şifre, denetle, başlat, şifreler silinir (${dar ? 'telefon' : 'masaüstü'})', (t) async {
+      ekranBoyutu(t, dar ? const Size(400, 860) : const Size(1400, 900));
+      kullaniciAyarla();
+      final govdeler = <Map>[];
+      var topluIstek = 0;
+      const ozelSifre = 'Ortak,"Sifre";9';
+      final api = SahteApi({
+        'GET /api/v1/migration-batches/b1': (Object? _, Map<String, dynamic>? _) {
+          topluIstek++;
+          return {
+            'batch': _toplu({'completed': 1, 'failed': 2}),
+            'jobs': [
+              _is('j1', 'ali@ornek.test', 'completed', biten: 100),
+              _is('j2', 'ayse@ornek.test', 'failed', toplam: 0, hata: _girisHatasi),
+              _is('j3', 'veli@ornek.test', 'failed', biten: 30, hata: 'Kaynak sunucuya bağlanılamadı: zaman aşımı'),
+            ],
+          };
+        },
+        'POST /api/v1/migrations/bulk': (Object? g, Map<String, dynamic>? _) {
+          final m = g as Map;
+          govdeler.add(m);
+          final deneme = m['dry_run'] == true;
+          return {
+            'dry_run': deneme,
+            'valid': 2,
+            'rejected': 0,
+            'capacity': 25,
+            'rows': [
+              {'line': 2, 'mailbox_address': 'ayse@ornek.test', 'status': deneme ? 'ok' : 'created'},
+              {'line': 3, 'mailbox_address': 'veli@ornek.test', 'status': deneme ? 'ok' : 'created'},
+            ],
+            if (!deneme) ...{'created': 2, 'batch_id': 'b2'},
+          };
+        },
+      });
+      Uyg.api = api;
+      await t.pumpWidget(testUygulamasi(const Scaffold(body: TopluTasimaAyrinti(id: 'b1'))));
+      await t.pump(const Duration(milliseconds: 300));
+
+      // Tek iş: giriş hatasında "Şifreyi düzeltip…", zaman aşımında "Yeniden başlat" + atlama ipucu.
+      expect(find.descendant(of: find.byKey(const ValueKey('yeniden-j2')), matching: find.text('Şifreyi düzeltip yeniden başlat')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('yeniden-j3')), matching: find.text('Yeniden başlat')), findsOneWidget);
+      await t.ensureVisible(find.byKey(const ValueKey('yeniden-j3')));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.byKey(const ValueKey('yeniden-j3')));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('tasima-atlama-ipucu')), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'veli@ornek.test'), findsOneWidget);
+      await t.tap(find.text('Vazgeç'));
+      await t.pump(const Duration(milliseconds: 400));
+
+      await t.ensureVisible(find.byKey(const ValueKey('basarisizlari-yeniden')));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.byKey(const ValueKey('basarisizlari-yeniden')));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('Başarısızları yeniden başlat'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'mail.eski-sunucu.test'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sifre-j2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sifre-j3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dahil-j1')), findsNothing, reason: 'yalnızca başarısızlar');
+      bool etkin(String k) => t.widget<ButtonStyleButton>(find.byKey(ValueKey(k))).onPressed != null;
+      expect(etkin('yeniden-denetle'), isFalse, reason: 'şifre girilmeden denetlenmez');
+
+      await t.tap(find.byKey(const ValueKey('ayni-sifre')));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('sifre-j2')), findsNothing);
+      final ortak = find.byKey(const ValueKey('ortak-sifre'));
+      expect(t.widget<TextField>(ortak).obscureText, isTrue);
+      await t.enterText(ortak, ozelSifre);
+      await t.pump();
+      expect(etkin('yeniden-denetle'), isTrue);
+      expect(etkin('yeniden-baslat'), isFalse);
+
+      await t.ensureVisible(find.byKey(const ValueKey('yeniden-denetle')));
+      await t.tap(find.byKey(const ValueKey('yeniden-denetle')));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(govdeler.single, {
+        'organization_id': 'o1',
+        'host': 'mail.eski-sunucu.test',
+        'port': 993,
+        'security': 'tls',
+        'csv': tasimaCsv([('ayse@ornek.test', 'ayse@ornek.test', ozelSifre), ('veli@ornek.test', 'veli@ornek.test', ozelSifre)]),
+        'dry_run': true,
+      });
+      expect((govdeler.single['csv'] as String).split('\n')[1], '"ayse@ornek.test","ayse@ornek.test","Ortak,""Sifre"";9"');
+      expect(find.text('Hazır'), findsNWidgets(2));
+      expect(find.text('2 taşımayı başlat'), findsOneWidget);
+
+      await t.ensureVisible(find.byKey(const ValueKey('yeniden-baslat')));
+      await t.tap(find.byKey(const ValueKey('yeniden-baslat')));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(govdeler.last['dry_run'], false);
+      expect(find.text('Başlatıldı'), findsNWidgets(2));
+      expect(find.text('2 taşıma başlatıldı, 0 satır başlatılmadı'), findsOneWidget);
+      expect(t.widget<TextField>(ortak).controller!.text, isEmpty, reason: 'şifreler silinir');
+      expect(etkin('yeniden-baslat'), isFalse);
+
+      final once = topluIstek;
+      await t.tap(find.byKey(const ValueKey('yeniden-kapat')));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(topluIstek, once + 1, reason: 'kapatınca toplu taşıma yenilenir');
+
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 5));
+    });
+  }
 
   testWidgets('kutu ayrıntısı taşımaya bağlanır', (t) async {
     ekranBoyutu(t, const Size(1400, 900));

@@ -126,7 +126,7 @@ Future<bool> imapTasimaBaslat(
   required String kutuId,
   required String adres,
   required String adresAscii,
-  ({String sunucu, int port, String guvenlik, String kullanici, String hata})? yeniden,
+  ({String sunucu, int port, String guvenlik, String kullanici, String hata, String baslik})? yeniden,
 }) async {
   var hazir = <Map<String, dynamic>>[];
   if (yeniden == null) {
@@ -146,7 +146,7 @@ Future<bool> imapTasimaBaslat(
     context: context,
     builder: (c) => StatefulBuilder(
       builder: (c, yenile) => AlertDialog(
-        title: Text(yeniden == null ? 'IMAP ile taşı' : 'Şifreyi düzeltip yeniden başlat', style: gosterim(19, agirlik: FontWeight.w600)),
+        title: Text(yeniden?.baslik ?? 'IMAP ile taşı', style: gosterim(19, agirlik: FontWeight.w600)),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: SingleChildScrollView(
@@ -158,6 +158,14 @@ Future<bool> imapTasimaBaslat(
                 if (yeniden != null && yeniden.hata.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Bant('Önceki deneme: ${yeniden.hata}', renk: Marka.gul, ikon: Simgeler.errorOutline),
+                ],
+                if (yeniden != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Önceki denemede kopyalanan iletiler yeniden kopyalanmaz, atlanır.',
+                    key: const ValueKey('tasima-atlama-ipucu'),
+                    style: TextStyle(color: c.r.silik, fontSize: 12.5),
+                  ),
                 ],
                 const SizedBox(height: 12),
                 if (hazir.isNotEmpty) ...[

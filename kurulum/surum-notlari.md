@@ -1,3 +1,10 @@
+## 1.7.6
+
+**Yönetim — Taşımaları yeniden başlatma**
+- Başarısız ya da iptal edilmiş her taşımada "Yeniden başlat" (kaynak sunucuya giriş hatasında "Şifreyi düzeltip yeniden başlat"): sunucu, port, güvenlik ve kullanıcı adı önceki işten gelir, kaynak şifresi yeniden girilir. Başarısız işin şifresi güvenlik için silindiğinden bu işler sürdürülemez; yeni taşıma açılır ve önceki denemede kopyalanan iletiler atlanır.
+- Toplu taşıma ayrıntısında "Başarısızları yeniden başlat": başarısız her kutu için kullanıcı adı ve şifre (ya da "Hepsi için aynı şifre"), önce denetlenir, sonra tek seferde başlatılır; satır satır sonuç gösterilir, şifreler başlatınca ve pencere kapanınca silinir.
+- Durdur yalnızca sıradaki / süren işte, Sürdür yalnızca duraklatılmış işte görünür.
+
 ## 1.7.5
 
 **Yönetim — Taşımalar**

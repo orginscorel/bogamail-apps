@@ -20,6 +20,7 @@ import '../ortak/simgeler.dart';
 import '../ortak/tablo.dart';
 import '../veri/json.dart';
 import 'kutu_islemleri.dart';
+import 'tasima_toplu_yeniden.dart';
 
 /// Canlı görünümlerin yenilenme aralığı (testler kısaltabilir).
 Duration tasimaYenilemeAraligi = const Duration(seconds: 5);
@@ -92,12 +93,18 @@ class TasimaIsi {
   /// İşlenen ileti (aktarılan + atlanan + hatalı) / toplam; toplam bilinmiyorsa null.
   double? get oran => toplam > 0 ? ((biten + atlanan + hatali) / toplam).clamp(0, 1).toDouble() : null;
 
-  bool get durdurulabilir => const {'queued', 'running', 'paused'}.contains(durum) && !iptalIstendi;
+  /// Durdur yalnızca sıradaki / süren işte; duraklatılmış iş Sürdür ile devam eder.
+  bool get durdurulabilir => _etkinDurumlar.contains(durum) && !iptalIstendi;
 
   /// Sunucu yalnızca kaynak şifresi saklı, duraklatılmış işi sürdürür.
   bool get surdurulebilir => durum == 'paused' && !iptalIstendi;
 
   /// Başarısız iş kaynak sunucuya giriş yüzünden mi düştü (şifre hatalı, uygulama şifresi gerekli, şifre silindi…).
+  /// Başarısız ya da iptal edilmiş iş yeniden başlatılabilir (sunucu kaynak şifresini sildiği için şifre yeniden girilir).
+  bool get yenidenBaslatilabilir => durum == 'failed' || durum == 'cancelled';
+
+  String get yenidenEtiketi => girisHatasi ? 'Şifreyi düzeltip yeniden başlat' : 'Yeniden başlat';
+
   bool get girisHatasi {
     if (durum != 'failed') return false;
     final h = sonHata.toLowerCase();
@@ -112,6 +119,8 @@ class TopluTasima {
     required this.orgId,
     this.orgAdi = '',
     required this.sunucu,
+    this.port = 993,
+    this.guvenlik = 'tls',
     this.satir = 0,
     this.olusan = 0,
     this.reddedilen = 0,
@@ -122,7 +131,8 @@ class TopluTasima {
     this.biten = 0,
   });
 
-  final String id, orgId, orgAdi, sunucu, olusturan;
+  final String id, orgId, orgAdi, sunucu, guvenlik, olusturan;
+  final int port;
   final int satir, olusan, reddedilen, toplam, biten;
   final DateTime? eklenme;
   final Map<String, int> durumlar;
@@ -132,6 +142,8 @@ class TopluTasima {
     orgId: metin(m['organization_id']),
     orgAdi: metin(m['organization_name']),
     sunucu: metin(m['source_host']),
+    port: tamsayi(m['source_port'], 993),
+    guvenlik: metin(m['source_security'], 'tls'),
     satir: tamsayi(m['rows_total']),
     olusan: tamsayi(m['rows_created']),
     reddedilen: tamsayi(m['rows_rejected']),
@@ -220,7 +232,7 @@ Future<bool> tasimaYenidenBaslat(BuildContext context, TasimaIsi j) => imapTasim
   kutuId: j.kutuId,
   adres: j.kutuAdresi,
   adresAscii: j.kutuAdresi,
-  yeniden: (sunucu: j.sunucu, port: j.port, guvenlik: j.guvenlik, kullanici: j.kullanici, hata: j.sonHata),
+  yeniden: (sunucu: j.sunucu, port: j.port, guvenlik: j.guvenlik, kullanici: j.kullanici, hata: j.sonHata, baslik: j.yenidenEtiketi),
 );
 
 /// İşin ayrıntısını açar (klasörler, işlemler).
@@ -263,14 +275,14 @@ class TasimaSatiri extends StatelessWidget {
           icon: const Icon(Simgeler.stopCircle, size: 18),
           label: const Text('Durdur'),
         ),
-      if (yonetir && j.girisHatasi)
+      if (yonetir && j.yenidenBaslatilabilir)
         TextButton.icon(
           key: ValueKey('yeniden-${j.id}'),
           onPressed: () async {
             if (await tasimaYenidenBaslat(context, j)) degisti();
           },
-          icon: const Icon(Simgeler.key, size: 18),
-          label: const Text('Şifreyi düzeltip yeniden başlat'),
+          icon: Icon(j.girisHatasi ? Simgeler.key : Simgeler.refresh, size: 18),
+          label: Text(j.yenidenEtiketi),
         ),
     ];
     return InkWell(
@@ -572,8 +584,8 @@ class _TasimalarEkraniState extends State<TasimalarEkrani> with _CanliYenileme {
             SatirEylemi(Simgeler.playCircleOutline, 'Sürdür', () async {
               if (await tasimaSurdur(j)) _isler.yenile();
             }),
-          if (j.girisHatasi)
-            SatirEylemi(Simgeler.key, 'Şifreyi düzeltip yeniden başlat', () async {
+          if (j.yenidenBaslatilabilir)
+            SatirEylemi(j.girisHatasi ? Simgeler.key : Simgeler.refresh, j.yenidenEtiketi, () async {
               if (await tasimaYenidenBaslat(context, j)) _isler.yenile();
             }),
           if (j.durdurulabilir)
@@ -713,6 +725,22 @@ class _TopluTasimaAyrintiState extends State<TopluTasimaAyrinti> with _CanliYeni
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text('Sürüyor; görünüm 5 saniyede bir yenilenir.', style: TextStyle(color: r.silik, fontSize: 12)),
+                      ),
+                    if (Uyg.yetki('mailboxes.manage') && _isler.any((j) => j.durum == 'failed'))
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: FilledButton.tonalIcon(
+                            key: const ValueKey('basarisizlari-yeniden'),
+                            onPressed: () async {
+                              final basarisiz = _isler.where((j) => j.durum == 'failed').toList();
+                              if (await basarisizlariYenidenBaslat(context, b, basarisiz)) _yukle();
+                            },
+                            icon: const Icon(Simgeler.refresh, size: 18),
+                            label: Text('Başarısızları yeniden başlat (${_isler.where((j) => j.durum == 'failed').length})'),
+                          ),
+                        ),
                       ),
                   ],
                 ),
