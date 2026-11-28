@@ -44,6 +44,7 @@ import 'spam.dart';
 import 'sunucu_erisimi.dart';
 import 'sunucular.dart';
 import 'takma_adlar.dart';
+import 'tasimalar.dart';
 import 'tehdit.dart';
 import 'teslim_teshisi.dart';
 import 'teslimat_kontrol.dart';
@@ -85,6 +86,7 @@ enum Bolum {
   paketler('Paketler', Simgeler.inventory2, SimgelerDolu.inventory2, BolumGrubu.hizmet, roller: _ortaklar),
   alanlar('Alan Adları', Simgeler.language, SimgelerDolu.language, BolumGrubu.hizmet),
   kutular('Posta Kutuları', Simgeler.inbox, SimgelerDolu.inbox, BolumGrubu.hizmet, turler: _posta),
+  tasimalar('Taşımalar', Simgeler.moveDown, SimgelerDolu.moveDown, BolumGrubu.hizmet, turler: _posta),
   takmaAdlar('Takma Adlar', Simgeler.alternateEmail, SimgelerDolu.alternateEmail, BolumGrubu.hizmet, turler: _posta, ozellikler: {'aliases', 'forwarding', 'distribution_lists'}),
   cihazlar('Mobil Cihazlar', Simgeler.smartphone, SimgelerDolu.smartphone, BolumGrubu.hizmet, turler: _posta, ozellikler: {'activesync'}),
   ekip('Ekip Çalışması', Simgeler.groups, SimgelerDolu.groups, BolumGrubu.hizmet, roller: {'org_admin'}, turler: _posta),
@@ -190,6 +192,7 @@ enum Bolum {
     Bolum.paketler => const PaketlerEkrani(),
     Bolum.alanlar => const AlanAdlariEkrani(),
     Bolum.kutular => const PostaKutulariEkrani(),
+    Bolum.tasimalar => const TasimalarEkrani(),
     Bolum.takmaAdlar => const TakmaAdlarEkrani(),
     Bolum.cihazlar => const MobilCihazlarEkrani(),
     Bolum.ekip => const EkipCalismasiEkrani(),

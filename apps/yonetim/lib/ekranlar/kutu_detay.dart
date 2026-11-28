@@ -9,6 +9,7 @@ import '../veri/modeller.dart';
 import 'kutu_formlari.dart';
 import 'kutu_islemleri.dart';
 import 'taklit_islemleri.dart';
+import 'tasimalar.dart';
 import '../ortak/simgeler.dart';
 
 /// Posta kutusu ayrıntısı: kota, durum, son giriş, yönlendirme, güvenlik, takma adlar ve işlemler.
@@ -118,70 +119,6 @@ class _KutuDetayState extends State<KutuDetay> {
     if (y == null) return;
     final yeni = await yonlendirmeDuzenle(context, _k, y);
     if (yeni != null && mounted) setState(() => _yon = yeni);
-  }
-
-  Widget _tasimaSatiri(Map<String, dynamic> j) {
-    final r = context.r;
-    final durum = metin(j['status']);
-    final top = tamsayi(j['messages_total']), bitti = tamsayi(j['messages_done']);
-    final id = metin(j['id']);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text('${metin(j['source_username'])} @ ${metin(j['source_host'])}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-              ),
-              Rozet(tasimaDurumlari[durum] ?? durum, renk: switch (durum) {
-                'done' => Marka.zumrut,
-                'failed' || 'cancelled' => Marka.gul,
-                _ => Marka.kehribar,
-              }),
-              if (_yonetir && const {'queued', 'running', 'paused'}.contains(durum) && !mantik(j['cancel_requested']))
-                IconButton(
-                  tooltip: 'İptal et',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Simgeler.stopCircle, size: 20),
-                  onPressed: () async {
-                    if (await islem(() => Uyg.api.post('/api/v1/migrations/$id/cancel'), tamam: 'Taşıma iptal edildi') != null) _yukle();
-                  },
-                ),
-              if (_yonetir && const {'failed', 'paused', 'cancelled'}.contains(durum))
-                IconButton(
-                  tooltip: 'Sürdür',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Simgeler.playCircleOutline, size: 20),
-                  onPressed: () async {
-                    if (await islem(() => Uyg.api.post('/api/v1/migrations/$id/resume'), tamam: 'Taşıma yeniden sıraya alındı') != null) _yukle();
-                  },
-                ),
-            ],
-          ),
-          if (top > 0) ...[
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(value: (bitti / top).clamp(0, 1).toDouble(), minHeight: 6, backgroundColor: r.ic, color: r.vurgu),
-            ),
-          ],
-          const SizedBox(height: 4),
-          Text(
-            [
-              '${sayiYaz(bitti)} / ${sayiYaz(top)} ileti',
-              if (tamsayi(j['messages_failed']) > 0) '${sayiYaz(tamsayi(j['messages_failed']))} hata',
-              goreliZaman(tarihOku(j['created_at'])),
-              ?metinYa(j['last_error']),
-            ].join(' · '),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: r.silik, fontSize: 12),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -328,10 +265,21 @@ class _KutuDetayState extends State<KutuDetay> {
             ),
           ],
           if (_tasimalar != null && _tasimalar!.isNotEmpty) ...[
-            const Baslik('IMAP taşımaları'),
+            Baslik(
+              'IMAP taşımaları',
+              sag: TextButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TasimalarEkrani(ilkSekme: 1))),
+                child: const Text('Tüm taşımalar'),
+              ),
+            ),
             Kutu(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(children: [for (final j in _tasimalar!) _tasimaSatiri(j)]),
+              child: Column(
+                children: [
+                  for (final j in _tasimalar!.map(TasimaIsi.coz))
+                    TasimaSatiri(key: ValueKey('kutu-tasima-${j.id}'), j: j, degisti: _yukle, onTap: () => tasimaAc(context, j, degisti: _yukle)),
+                ],
+              ),
             ),
           ],
           if (_yonetir) ...[

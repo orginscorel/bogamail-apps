@@ -117,21 +117,36 @@ Future<void> boyutLimitleri(BuildContext context, PostaKutusu k) async {
 }
 
 /// IMAP ile taşıma: GET /migration-presets, POST /mailboxes/{id}/migrations {host, port, security, username, password}.
-Future<bool> imapTasima(BuildContext context, PostaKutusu k) async {
+Future<bool> imapTasima(BuildContext context, PostaKutusu k) => imapTasimaBaslat(context, kutuId: k.id, adres: k.adres, adresAscii: k.adresAscii);
+
+/// Taşıma penceresi. [yeniden]: başarısız bir taşımanın kaynak bilgileriyle (sunucu, port, güvenlik, kullanıcı adı)
+/// dolu açılır; yalnızca şifre yeniden girilir. Şifre gizli alandadır, hiçbir yere yazılmaz.
+Future<bool> imapTasimaBaslat(
+  BuildContext context, {
+  required String kutuId,
+  required String adres,
+  required String adresAscii,
+  ({String sunucu, int port, String guvenlik, String kullanici, String hata})? yeniden,
+}) async {
   var hazir = <Map<String, dynamic>>[];
-  try {
-    hazir = haritalar(harita(await Uyg.api.get('/api/v1/migration-presets'))['items']);
-  } catch (_) {}
+  if (yeniden == null) {
+    try {
+      hazir = haritalar(harita(await Uyg.api.get('/api/v1/migration-presets'))['items']);
+    } catch (_) {}
+  }
   if (!context.mounted) return false;
-  final sunucu = TextEditingController(), port = TextEditingController(text: '993'), kullanici = TextEditingController(text: k.adresAscii), sifre = TextEditingController();
-  var guvenlik = 'tls';
+  final sunucu = TextEditingController(text: yeniden?.sunucu ?? ''),
+      port = TextEditingController(text: '${yeniden?.port ?? 993}'),
+      kullanici = TextEditingController(text: yeniden?.kullanici ?? adresAscii),
+      sifre = TextEditingController();
+  var guvenlik = const {'tls', 'starttls'}.contains(yeniden?.guvenlik) ? yeniden!.guvenlik : 'tls';
   String? secili, hata;
   var mesgul = false;
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => StatefulBuilder(
       builder: (c, yenile) => AlertDialog(
-        title: Text('IMAP ile taşı', style: gosterim(19, agirlik: FontWeight.w600)),
+        title: Text(yeniden == null ? 'IMAP ile taşı' : 'Şifreyi düzeltip yeniden başlat', style: gosterim(19, agirlik: FontWeight.w600)),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: SingleChildScrollView(
@@ -139,18 +154,28 @@ Future<bool> imapTasima(BuildContext context, PostaKutusu k) async {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Eski sunucudaki postalar ${k.adres} kutusuna aktarılır. Var olan iletiler atlanır.', style: TextStyle(color: c.r.soluk, fontSize: 13)),
+                Text('Eski sunucudaki postalar $adres kutusuna aktarılır. Var olan iletiler atlanır.', style: TextStyle(color: c.r.soluk, fontSize: 13)),
+                if (yeniden != null && yeniden.hata.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Bant('Önceki deneme: ${yeniden.hata}', renk: Marka.gul, ikon: Simgeler.errorOutline),
+                ],
                 const SizedBox(height: 12),
                 if (hazir.isNotEmpty) ...[
                   DropdownButtonFormField<String>(
                     initialValue: secili,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Sağlayıcı', isDense: true),
-                    items: [for (final p in hazir) DropdownMenuItem(value: metin(p['key']), child: Text(metin(p['name']), overflow: TextOverflow.ellipsis))],
+                    items: [
+                      for (final p in hazir)
+                        DropdownMenuItem(
+                          value: metin(p['key']),
+                          child: Text(metin(p['name']), overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
                     onChanged: (d) => yenile(() {
                       secili = d;
                       final p = hazir.firstWhere((x) => metin(x['key']) == d);
-                      final alan = k.adresAscii.contains('@') ? k.adresAscii.split('@').last : '';
+                      final alan = adresAscii.contains('@') ? adresAscii.split('@').last : '';
                       sunucu.text = metin(p['host']).replaceAll('{domain}', alan);
                       port.text = '${tamsayi(p['port'], 993)}';
                       guvenlik = metin(p['security'], 'tls');
@@ -160,29 +185,51 @@ Future<bool> imapTasima(BuildContext context, PostaKutusu k) async {
                   ),
                   const SizedBox(height: 8),
                 ],
-                TextField(controller: sunucu, decoration: const InputDecoration(labelText: 'IMAP sunucusu', hintText: 'imap.ornek.com', isDense: true)),
+                TextField(
+                  controller: sunucu,
+                  decoration: const InputDecoration(labelText: 'IMAP sunucusu', hintText: 'imap.ornek.com', isDense: true),
+                ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     SizedBox(
                       width: 110,
-                      child: TextField(controller: port, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Port', isDense: true)),
+                      child: TextField(
+                        controller: port,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Port', isDense: true),
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         initialValue: guvenlik,
                         decoration: const InputDecoration(labelText: 'Güvenlik', isDense: true),
-                        items: const [DropdownMenuItem(value: 'tls', child: Text('SSL/TLS')), DropdownMenuItem(value: 'starttls', child: Text('STARTTLS'))],
+                        items: const [
+                          DropdownMenuItem(value: 'tls', child: Text('SSL/TLS')),
+                          DropdownMenuItem(value: 'starttls', child: Text('STARTTLS')),
+                        ],
                         onChanged: (d) => yenile(() => guvenlik = d ?? 'tls'),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                TextField(controller: kullanici, autocorrect: false, decoration: const InputDecoration(labelText: 'Kullanıcı adı', isDense: true)),
+                TextField(
+                  controller: kullanici,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: 'Kullanıcı adı', isDense: true),
+                ),
                 const SizedBox(height: 8),
-                TextField(controller: sifre, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre', isDense: true)),
+                TextField(
+                  key: const ValueKey('tasima-sifre'),
+                  controller: sifre,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofocus: yeniden != null,
+                  decoration: InputDecoration(labelText: yeniden == null ? 'Şifre' : 'Kaynak hesabın şifresi', isDense: true),
+                ),
                 if (hata != null) ...[const SizedBox(height: 8), Bant(hata!, renk: Marka.kehribar, ikon: Simgeler.infoOutline)],
               ],
             ),
@@ -199,7 +246,7 @@ Future<bool> imapTasima(BuildContext context, PostaKutusu k) async {
                       hata = null;
                     });
                     try {
-                      await Uyg.api.post('/api/v1/mailboxes/${k.id}/migrations', {
+                      await Uyg.api.post('/api/v1/mailboxes/$kutuId/migrations', {
                         'host': sunucu.text.trim(),
                         'port': int.tryParse(port.text.trim()) ?? 993,
                         'security': guvenlik,
@@ -214,13 +261,14 @@ Future<bool> imapTasima(BuildContext context, PostaKutusu k) async {
                       });
                     }
                   },
-            child: const Text('Taşımayı başlat'),
+            child: Text(yeniden == null ? 'Taşımayı başlat' : 'Yeniden başlat'),
           ),
         ],
       ),
     ),
   );
-  if (ok == true) bildir('Taşıma başlatıldı', mesaj: 'İlerlemeyi kutu ayrıntısında izleyebilirsiniz.', tur: MesajTur.basari);
+  sifre.clear();
+  if (ok == true) bildir('Taşıma başlatıldı', mesaj: 'İlerlemeyi Taşımalar bölümünde ya da kutu ayrıntısında izleyebilirsiniz.', tur: MesajTur.basari);
   return ok == true;
 }
 
@@ -337,7 +385,7 @@ Future<bool> uygulamaSifresiSil(BuildContext context, PostaKutusu k, Map<String,
 const tasimaDurumlari = {
   'queued': 'Sırada',
   'running': 'Sürüyor',
-  'done': 'Tamamlandı',
+  'completed': 'Tamamlandı',
   'failed': 'Başarısız',
   'cancelled': 'İptal edildi',
   'paused': 'Duraklatıldı',

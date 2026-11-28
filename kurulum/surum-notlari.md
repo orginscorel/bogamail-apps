@@ -1,3 +1,13 @@
+## 1.7.5
+
+**Yönetim — Taşımalar**
+- Yeni "Taşımalar" bölümü (Posta Kutuları'nın altında; posta kutularını gören herkes görür). IMAP taşımalarının ilerlemesi artık uygulamadan izlenir.
+- "Toplu taşımalar": müşteri, kaynak sunucu, oluşturma zamanı, satır sayıları (toplam / oluşturulan / reddedilen), ilerleme çubuğu ve toplu durum (Sürüyor, Duraklatıldı, Tamamlandı, Hatalarla tamamlandı…). Ortaklar müşteriye göre süzebilir.
+- Toplu taşımaya dokununca kutu kutu işler: durum, aktarılan / toplam ileti, aktarılan boyut, son hata ve ilerleme. Süren iş varken görünüm 5 saniyede bir kendiliğinden yenilenir.
+- "Tüm taşımalar": tek kutu taşımaları dahil bütün işler, durum çipleriyle (Sürenler, Duraklatıldı, Başarısız, Tamamlandı, İptal edildi).
+- Posta kutusu yönetme yetkisiyle: Durdur (onaylı), duraklatılmış işte Sürdür; kaynak sunucuya giriş hatasıyla düşen işte "Şifreyi düzeltip yeniden başlat" (sunucu, port, güvenlik ve kullanıcı adı önceki işten gelir, yalnızca şifre yeniden girilir).
+- Posta kutusu ayrıntısındaki taşıma satırları taşımanın ayrıntısını (klasörler, kaynak, toplu taşıma bağlantısı) açar; "Tamamlandı" durumu artık doğru gösterilir ve Sürdür yalnızca duraklatılmış işte çıkar.
+
 ## 1.7.4
 
 **Yönetim — toplu posta kutusu oluşturma**
