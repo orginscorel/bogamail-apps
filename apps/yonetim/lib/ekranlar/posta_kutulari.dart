@@ -15,6 +15,7 @@ import 'kutu_formlari.dart';
 import 'kutu_islemleri.dart';
 import 'takma_adlar.dart';
 import 'taklit_islemleri.dart';
+import 'toplu_kutu.dart';
 import '../ortak/simgeler.dart';
 
 /// Posta kutuları (web: mailboxes/page.tsx): geniş ekranda sıralanabilir tablo (adres, kullanım, son giriş,
@@ -88,10 +89,20 @@ class _PostaKutulariEkraniState extends State<PostaKutulariEkrani> {
     if (mounted) _ac(k);
   }
 
+  /// Toplu oluşturma (yapıştırılan liste): oluşan varsa liste yenilenir.
+  Future<void> _toplu() async {
+    // Ekran bir alan adına süzülmüşse (alan ayrıntısından gelindi) o alan seçili açılır.
+    final d = _alanId == null ? null : (_alanNesnesi ?? AlanAdi.coz({'id': _alanId, 'name': _alanAdi}));
+    if (await topluKutuOlustur(context, orgId: widget.orgId, alan: d) && mounted) await _y.yenile();
+  }
+
+  AlanAdi? _alanNesnesi;
+
   Future<void> _alanSec() async {
     final d = await alanSec(context, orgId: widget.orgId);
     if (d == null) return;
     setState(() {
+      _alanNesnesi = d;
       _alanId = d.id;
       _alanAdi = d.gorunenAd;
     });
@@ -99,7 +110,10 @@ class _PostaKutulariEkraniState extends State<PostaKutulariEkrani> {
   }
 
   void _alanKaldir() {
-    setState(() => _alanId = _alanAdi = null);
+    setState(() {
+      _alanId = _alanAdi = null;
+      _alanNesnesi = null;
+    });
     _y.yenile();
   }
 
@@ -267,6 +281,17 @@ class _PostaKutulariEkraniState extends State<PostaKutulariEkrani> {
       baslik: baslik,
       alt: 'Kullanıcı hesapları, kotalar ve durumları',
       yenile: _y.yenile,
+      eylemler: [
+        if (_yonetir)
+          context.genis
+              ? TextButton.icon(
+                  key: const ValueKey('toplu-olustur'),
+                  onPressed: _toplu,
+                  icon: const Icon(Simgeler.playlistAdd, size: 19),
+                  label: const Text('Toplu oluştur'),
+                )
+              : IconButton(key: const ValueKey('toplu-olustur'), tooltip: 'Toplu oluştur', onPressed: _toplu, icon: const Icon(Simgeler.playlistAdd)),
+      ],
       birincil: _yonetir ? BirincilEylem(Simgeler.personAddAlt, 'Posta kutusu', _yeni) : null,
       govde: _secili == null || !_yanPanel
           ? tablo

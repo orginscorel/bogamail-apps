@@ -1,3 +1,10 @@
+## 1.7.4
+
+**Yönetim — toplu posta kutusu oluşturma**
+- Posta Kutuları › "Toplu oluştur": Excel'den kopyalanan ya da elle yazılan listeyle ("[sıra no] adres şifre [görünen ad]"; sekme, `;` ya da boşlukla ayrılmış) bir barındırma alan adında tek seferde 500'e kadar posta kutusu açılır.
+- Kutu başına kota seçilir (paket varsayılanı, 512 MB – 10 GB). "Denetle" her satırı sunucuda değişiklik yapmadan sınar (geçersiz ad, şifre kuralı, yinelenen satır, var olan kutu / takma ad, paketin kutu sayısı ve depolama sınırı); kutu başı kota ve paketin kalan depolaması gösterilir.
+- Sorunsuz denetimden sonra "N kutuyu oluştur" ile oluşturulur, satır satır sonuç gösterilir ve liste yenilenir. Liste yalnızca pencerenin belleğinde tutulur; tamamı oluşunca şifreli liste temizlenir.
+
 ## 1.7.3
 
 **Görev hatırlatmaları**
