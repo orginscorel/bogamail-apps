@@ -15,6 +15,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const vitrinAcik = bool.fromEnvironment('VITRIN');
 
+/// Demo kipi (App Store incelemesi / tanıtım): giriş ekranındaki "Demo hesabıyla incele" düğmesi ya da aşağıdaki sabit
+/// kimlik ile açılır; Uyg.api çalışma anında [VitrinApi] olur (örnek veri, ağ yok). Çıkışta kapanır, cihazda saklanmaz.
+final demoKipi = ValueNotifier<bool>(false);
+const demoKullanici = 'elif@ornek-firma.com';
+const demoParola = 'Yonetim-Demo-2026';
+
 /// Açılışta gösterilecek ekran. Sırayla: VITRIN_EKRAN ortam değişkeni (Mac), uygulama belgeler dizinindeki
 /// `vitrin-ekran.txt` (simülatör: `simctl get_app_container … data`), NSUserDefaults `flutter.vitrin_ekran`
 /// (simctl launch … -flutter.vitrin_ekran X), en son --dart-define=VITRIN_EKRAN.

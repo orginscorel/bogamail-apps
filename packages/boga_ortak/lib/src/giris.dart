@@ -1,5 +1,6 @@
 import 'simge.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +8,33 @@ import 'acilis.dart';
 import 'api.dart';
 import 'ortak.dart';
 import 'tema.dart';
+
+/// Sabit demo kimliği (App Store / mağaza incelemesi): giriş ekranında "Demo hesabıyla incele" düğmesi gösterilir ve
+/// bu kimlikle (elle yazılsa da) ağa çıkılmaz; [baslat] uygulamayı örnek verili kipe alır (VitrinApi). Gerçek müşteri
+/// verisi hiç gösterilmez.
+class DemoGiris {
+  const DemoGiris({required this.kullanici, required this.parola, required this.baslat});
+  final String kullanici;
+  final String parola;
+  final Future<void> Function() baslat;
+
+  bool eslesir(String k, String p) => k.trim().toLowerCase() == kullanici.toLowerCase() && p == parola;
+}
+
+/// Demo kipi açıkken sağ üstte "DEMO" şeridi: inceleyen ve kullanıcı örnek veride olduğunu her an görür.
+class DemoSeridi extends StatelessWidget {
+  const DemoSeridi({super.key, required this.acik, required this.child});
+  final ValueListenable<bool> acik;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: acik,
+    builder: (_, a, c) => a
+        ? Banner(message: 'DEMO', location: BannerLocation.topEnd, color: const Color(0xFFE11D48), textStyle: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1), child: c)
+        : c!,
+    child: child,
+  );
+}
 
 /// Giriş: e-posta + şifre → (iki adımlı doğrulama açıksa) 6 haneli kod ya da kurtarma kodu.
 /// "Bu cihazı hatırla" seçilirse sunucu 30 gün boyunca kodu tekrar sormaz.
@@ -24,6 +52,7 @@ class GirisEkrani extends StatefulWidget {
     this.geri,
     this.kaydetSecenegi = false,
     this.ilkAdres,
+    this.demo,
   });
 
   final BogaApi api;
@@ -50,6 +79,9 @@ class GirisEkrani extends StatefulWidget {
   /// Adres alanının ilk değeri (ör. oturumu kapanmış kayıtlı hesap).
   final String? ilkAdres;
 
+  /// Verilirse "Demo hesabıyla incele" düğmesi gösterilir; bu kimlikle giriş ağa çıkmaz (bkz. [DemoGiris]).
+  final DemoGiris? demo;
+
   @override
   State<GirisEkrani> createState() => _GirisEkraniState();
 }
@@ -74,6 +106,16 @@ class _GirisEkraniState extends State<GirisEkrani> {
     super.dispose();
   }
 
+  /// "Demo hesabıyla incele": alanlar sabit demo kimliğiyle doldurulur ve giriş akışı çalıştırılır.
+  void _demoGir() {
+    final d = widget.demo;
+    if (d == null) return;
+    _adres.text = d.kullanici;
+    _sifre.text = d.parola;
+    _mfaJeton = null;
+    _gonder();
+  }
+
   Future<void> _gonder() async {
     if (_bekliyor) return;
     if (_mfaJeton == null && !(_form.currentState?.validate() ?? false)) return;
@@ -81,6 +123,25 @@ class _GirisEkraniState extends State<GirisEkrani> {
       _bekliyor = true;
       _hata = null;
     });
+    final demo = widget.demo;
+    if (_mfaJeton == null && demo != null && demo.eslesir(_adres.text, _sifre.text)) {
+      // Demo kimliği: sunucuya gidilmez, uygulama örnek verili kipe alınır.
+      try {
+        await demo.baslat();
+        if (!mounted) return;
+        TextInput.finishAutofillContext();
+        await widget.girisYapildi(context);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _bekliyor = false;
+          _hata = hataMetni(e);
+        });
+        return;
+      }
+      if (mounted) setState(() => _bekliyor = false);
+      return;
+    }
     try {
       final dynamic v;
       if (_mfaJeton == null) {
@@ -468,6 +529,21 @@ class _GirisEkraniState extends State<GirisEkrani> {
             ),
           SizedBox(height: widget.kaydetSecenegi ? 8 : 20),
           _dugme('Giriş yap', Simge.giris),
+          if (widget.demo != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _bekliyor ? null : _demoGir,
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              icon: const Icon(Simge.goster, size: 18),
+              label: const Text('Demo hesabıyla incele'),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Örnek verilerle çalışan tanıtım hesabı; sunucuya bağlanmaz, gerçek veri göstermez.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: r.silik, fontSize: 11.5),
+            ),
+          ],
         ],
       ),
     ),

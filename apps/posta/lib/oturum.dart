@@ -53,7 +53,27 @@ class KayitliHesap {
 /// Posta uygulamasının tekil durumu.
 class Uyg {
   Uyg._();
-  static final BogaApi api = vitrinAcik ? VitrinApi() : BogaApi(uygulama: 'posta', csrfCerezi: 'bm_mail_csrf');
+  /// Demo girişinde çalışma anında [VitrinApi] ile değiştirilir (bkz. [demoBaslat]).
+  static BogaApi api = vitrinAcik ? VitrinApi() : BogaApi(uygulama: 'posta', csrfCerezi: 'bm_mail_csrf');
+
+  /// Giriş ekranındaki sabit demo kimliği.
+  static DemoGiris get demo => const DemoGiris(kullanici: demoKullanici, parola: demoParola, baslat: demoBaslat);
+
+  /// Demo kipine geç: örnek verili istemci, sunucuya hiç gidilmez; canlı akış kurulmaz, kutu cihaza kaydedilmez.
+  static Future<void> demoBaslat() async {
+    api = VitrinApi();
+    api.oturumDustu = oturumDustu;
+    demoKipi.value = true;
+  }
+
+  /// Demo kipinden çık (çıkışta): gerçek istemci yeniden kurulur.
+  static Future<void> demoBitir() async {
+    if (!demoKipi.value) return;
+    demoKipi.value = false;
+    api = BogaApi(uygulama: 'posta', csrfCerezi: 'bm_mail_csrf');
+    await api.baslat();
+    api.oturumDustu = oturumDustu;
+  }
   static const pushYolu = '/api/v1/mail/app/push';
   static const pushKonu = 'com.bogahost.posta';
 
@@ -108,6 +128,7 @@ class Uyg {
   }
 
   static Future<void> _kutuKaydet(Map<String, dynamic>? m) async {
+    if (m != null && demoKipi.value) return; // demo kutusu cihaza yazılmaz
     try {
       final p = await SharedPreferences.getInstance();
       if (m == null) {
@@ -177,6 +198,7 @@ class Uyg {
         ilkAdres: adres,
         ust: ust,
         geri: geri,
+        demo: ekle ? null : demo,
         girisYapildi: (_) => (sonra ?? kabugaGec)(),
       );
 
@@ -301,6 +323,7 @@ class Uyg {
     if (sonraki != null && await hesabaGec(id: sonraki)) return;
     // Hesap kalmadı: arka plan hizmeti (Android) durur.
     await Arkaplan.oturumKapandi();
+    await demoBitir();
     kokGezgin.currentState?.pushAndRemoveUntil(HizliRota(builder: (_) => girisEkrani()), (_) => false);
   }
 

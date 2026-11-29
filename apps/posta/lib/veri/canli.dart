@@ -44,7 +44,7 @@ class Canli {
   bool _istenen = false;
 
   void baslat() {
-    if (vitrinAcik) return; // vitrin: ağ akışı yok
+    if (vitrinAcik || demoKipi.value) return; // vitrin / demo: ağ akışı yok
     if (_istenen) return;
     _istenen = true;
     _deneme = 0;

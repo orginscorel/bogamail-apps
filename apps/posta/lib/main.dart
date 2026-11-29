@@ -50,7 +50,7 @@ class PostaUygulamasi extends StatelessWidget {
         theme: temaKur(Brightness.light),
         darkTheme: temaKur(Brightness.dark),
         themeMode: kip,
-        builder: (c, child) => vitrinSarmal(c, child ?? const SizedBox.shrink()),
+        builder: (c, child) => vitrinSarmal(c, DemoSeridi(acik: demoKipi, child: child ?? const SizedBox.shrink())),
         locale: const Locale('tr', 'TR'),
         supportedLocales: const [Locale('tr', 'TR')],
         localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],

@@ -11,6 +11,25 @@ class Uyg {
   /// API istemcisi. Testlerde sahte bir [BogaApi] ile değiştirilebilir. Vitrin kipinde (mağaza ekran görüntüsü,
   /// `--dart-define=VITRIN=true`) ağa çıkmayan [VitrinApi] kullanılır.
   static BogaApi api = vitrinAcik ? VitrinApi() : BogaApi(uygulama: 'yonetim', csrfCerezi: 'bm_csrf');
+
+  /// Giriş ekranındaki sabit demo kimliği.
+  static DemoGiris get demo => const DemoGiris(kullanici: demoKullanici, parola: demoParola, baslat: demoBaslat);
+
+  /// Demo kipine geç: örnek verili istemci, sunucuya hiç gidilmez.
+  static Future<void> demoBaslat() async {
+    api = VitrinApi();
+    api.oturumDustu = oturumDustu;
+    demoKipi.value = true;
+  }
+
+  /// Demo kipinden çık (çıkışta): gerçek istemci yeniden kurulur.
+  static Future<void> demoBitir() async {
+    if (!demoKipi.value) return;
+    demoKipi.value = false;
+    api = BogaApi(uygulama: 'yonetim', csrfCerezi: 'bm_csrf');
+    await api.baslat();
+    api.oturumDustu = oturumDustu;
+  }
   static const pushYolu = '/api/v1/app/push';
   static const pushKonu = 'com.bogahost.yonetim';
 
@@ -100,6 +119,7 @@ class Uyg {
     aciklama: 'Yönetim paneli hesabınızla giriş yapın',
     girisYolu: '/api/v1/auth/login',
     isaret: AcilisIsaret.yonetim,
+    demo: demo,
     girisYapildi: (c) async {
       final nav = Navigator.of(c);
       await yukle();
@@ -117,6 +137,7 @@ class Uyg {
     await api.cerezleriTemizle();
     ben.value = null;
     await Push.rozet(0);
+    await demoBitir();
     kokGezgin.currentState?.pushAndRemoveUntil(HizliRota(builder: (_) => girisEkrani()), (_) => false);
   }
 

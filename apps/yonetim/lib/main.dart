@@ -55,7 +55,7 @@ class YonetimUygulamasi extends StatelessWidget {
         supportedLocales: const [Locale('tr', 'TR')],
         localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
         // Vitrin: kök RepaintBoundary, masaüstünde ekranın PNG'sini uygulamanın kendisi yazar (vitrinYakala).
-        builder: (c, child) => vitrinSarmal(c, child ?? const SizedBox.shrink()),
+        builder: (c, child) => vitrinSarmal(c, DemoSeridi(acik: demoKipi, child: child ?? const SizedBox.shrink())),
         home: AcilisEkrani(alt: 'YÖNETİM', isaret: AcilisIsaret.yonetim, api: Uyg.api, hazirla: () async => await Uyg.yukle() ? const Kabuk() : Uyg.girisEkrani()),
       ),
     );

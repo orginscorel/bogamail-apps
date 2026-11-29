@@ -13,6 +13,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const vitrinAcik = bool.fromEnvironment('VITRIN');
 
+/// Demo kipi (App Store incelemesi / tanıtım): giriş ekranındaki "Demo hesabıyla incele" düğmesi ya da aşağıdaki sabit
+/// kimlik ile açılır; Uyg.api çalışma anında [VitrinApi] olur (örnek veri, ağ yok). Çıkışta kapanır, cihazda saklanmaz.
+final demoKipi = ValueNotifier<bool>(false);
+const demoKullanici = 'elif@ornek-firma.com';
+const demoParola = 'BogaMail-Demo-2026';
+
 /// Kök yakalama sınırı (masaüstü). Pencere 1440×900'den küçükse içerik [vitrinSarmal] ile ölçeklenir ve
 /// [vitrinIcAnahtar] 1440×900 mantıksal içeriği taşır.
 final vitrinAnahtar = GlobalKey();
