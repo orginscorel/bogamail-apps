@@ -1,3 +1,10 @@
+## 1.7.9
+
+**Posta ve Yönetim — Demo kipi (App Store incelemesi) hatasız**
+- Posta: demo sohbet odasında gönderilen mesaj listeye düşmüyordu. Sahte istemci gönderilen metni yok sayıp boş gövde döndürüyor, örnek mesaj kimlikleri metin olduğundan (`sm-1`) hepsi 0 sayılıyor ve yeni mesaj "zaten var" diye atılıyordu. Mesaj kimlikleri sayısal; gönderilen mesaj, oluşturulan görev ve takvim etkinliği demo oturumunda birikir ve listelerde görünür.
+- Yönetim: demo kipinde Platform Ayarları telefon düzeninde çöküyordu (ActiveSync ve Boyut limitleri kartları aynı boş gövdeyi alıp aynı `ValueKey` ile çakışıyordu). `/settings`, `/activesync/settings`, `/settings/limits` için ayrı örnek veri; kartların anahtarları öneklendi.
+- Her iki uygulamada demo duman testi (`test/demo_duman_test.dart`): kabuk demo istemcisiyle açılır, tüm bölümler/modüller telefon ve geniş düzende gezilir; istisna, ErrorWidget ve görünür hata metni aranır. Posta testi ileti açma, yeni ileti, sohbette mesaj gönderme, Görevler ve Takvim akışlarını da doğrular.
+
 ## 1.7.7
 
 **Yönetim — Taşımalar: kutu başına canlı görünüm**

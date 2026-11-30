@@ -65,9 +65,9 @@ class _PlatformAyarlariEkraniState extends State<PlatformAyarlariEkrani> {
           final spam = harita(v.ayarlar['spam']);
           final sol = <Widget>[
             if (!yazabilir) const Bant('Müşteri görünümündeyken platform ayarları değiştirilemez.', renk: Marka.kehribar, ikon: Simgeler.visibility),
-            SpamAyarKarti(key: ValueKey(jsonEncode(spam)), spam: spam, yazabilir: yazabilir, kaydedildi: yenile),
+            SpamAyarKarti(key: ValueKey('spam-${jsonEncode(spam)}'), spam: spam, yazabilir: yazabilir, kaydedildi: yenile),
             if (v.eas != null)
-              ActiveSyncKarti(key: ValueKey(jsonEncode(v.eas)), veri: v.eas!, kaydedildi: yenile)
+              ActiveSyncKarti(key: ValueKey('eas-${jsonEncode(v.eas)}'), veri: v.eas!, kaydedildi: yenile)
             else
               BolumKarti(
                 ikon: Simgeler.smartphone,
@@ -77,7 +77,12 @@ class _PlatformAyarlariEkraniState extends State<PlatformAyarlariEkrani> {
           ];
           final sag = <Widget>[
             if (v.limitler != null)
-              BoyutLimitleriKarti(key: ValueKey(jsonEncode(v.limitler)), veri: v.limitler!, yazabilir: yazabilir && Uyg.platformYoneticisi, kaydedildi: yenile)
+              BoyutLimitleriKarti(
+                key: ValueKey('limit-${jsonEncode(v.limitler)}'),
+                veri: v.limitler!,
+                yazabilir: yazabilir && Uyg.platformYoneticisi,
+                kaydedildi: yenile,
+              )
             else
               BolumKarti(
                 ikon: Simgeler.straighten,
@@ -293,8 +298,7 @@ class _ActiveSyncKartiState extends State<ActiveSyncKarti> {
     return BolumKarti(
       ikon: Simgeler.smartphone,
       baslik: 'Exchange ActiveSync (mobil eşitleme)',
-      altBaslik:
-          'Telefonların "Exchange" hesabıyla posta, takvim ve kişileri eşitlemesi. Kapalıyken uç nokta yanıt vermez (404) ve otomatik keşif ActiveSync önermez.',
+      altBaslik: 'Telefonların "Exchange" hesabıyla posta, takvim ve kişileri eşitlemesi. Kapalıyken uç nokta yanıt vermez (404) ve otomatik keşif ActiveSync önermez.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -521,7 +525,10 @@ class _BoyutLimitleriKartiState extends State<BoyutLimitleriKarti> {
               SegmentedButton<bool>(
                 showSelectedIcon: false,
                 style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                segments: const [ButtonSegment(value: true, label: Text('MB')), ButtonSegment(value: false, label: Text('KB'))],
+                segments: const [
+                  ButtonSegment(value: true, label: Text('MB')),
+                  ButtonSegment(value: false, label: Text('KB')),
+                ],
                 selected: {_mb[k]!},
                 onSelectionChanged: y ? (s) => setState(() => _mb[k] = s.first) : null,
               ),
@@ -541,11 +548,7 @@ class _BoyutLimitleriKartiState extends State<BoyutLimitleriKarti> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Izgara(
-            enAz: 280,
-            bosluk: 16,
-            children: [for (final k in boyutLimitAnahtarlari) alan(k)],
-          ),
+          Izgara(enAz: 280, bosluk: 16, children: [for (final k in boyutLimitAnahtarlari) alan(k)]),
           const SizedBox(height: 12),
           Text(
             'Öncelik: Kutu > Müşteri > Paket > Platform; en özel düzeyde tanımlı değer geçerlidir. İleti boyutu SMTP sunucusunun üst '
@@ -590,11 +593,7 @@ class SistemYapilandirmasiKarti extends StatelessWidget {
           BilgiSatiri('SMTP sunucu adı', metin(s['smtp_hostname']), mono: true),
           BilgiSatiri('SMTP gelen dinleyici', yaDaKapali(s['smtp_addr']), mono: true),
           BilgiSatiri('Gönderim (submission)', yaDaKapali(s['submission_addr']), mono: true),
-          BilgiSatiri(
-            'Dış gönderim modu',
-            _disGonderimMetni[mod] ?? '',
-            sag: Rozet(mod.isEmpty ? '—' : mod, renk: mod == 'direct' ? Marka.zumrut : r.silik),
-          ),
+          BilgiSatiri('Dış gönderim modu', _disGonderimMetni[mod] ?? '', sag: Rozet(mod.isEmpty ? '—' : mod, renk: mod == 'direct' ? Marka.zumrut : r.silik)),
           BilgiSatiri("Genel IP'ler", ipler.isEmpty ? '—' : ipler.join(', '), mono: true),
           BilgiSatiri('En büyük ileti', boyutYaz(tamsayi(s['max_message_bytes']))),
           BilgiSatiri('Mesaj takibi saklama', '${tamsayi(s['event_retention_days'])} gün'),
