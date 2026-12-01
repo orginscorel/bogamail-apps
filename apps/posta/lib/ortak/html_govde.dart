@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:boga_ortak/boga_ortak.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -164,6 +165,13 @@ class _HtmlGovdeState extends State<HtmlGovde> {
   double? _yukseklik;
   bool _olculemedi = false;
 
+  /// Telefonda metin seçimi: ileti sayfanın kaydırma görünümüne gömülüyken (otomatik yükseklik) dikey sürükleme
+  /// dıştaki listeye gider; seçim tutamaçları sürüklenemez, seçim genişletilemez. Uzun basışla seçim başlayınca
+  /// bütün dokunuşlar web görünümüne verilir (tutamaç sürükleme, seçimi genişletme, kopyala menüsü); seçim
+  /// kalkınca (dokunup bırakınca) liste kaydırması geri gelir.
+  bool _secimKipi = false;
+  Timer? _secimIzle;
+
   /// Her ileti değişiminde artar; eski işlerin sonucu atılır.
   int _nesil = 0;
 
@@ -229,6 +237,12 @@ class _HtmlGovdeState extends State<HtmlGovde> {
     _yuklenen = g;
     _yuklemeBitti = false;
     await _k!.loadData(data: g, mimeType: 'text/html', encoding: 'utf-8', baseUrl: WebUri('about:blank'));
+  }
+
+  @override
+  void dispose() {
+    _secimIzle?.cancel();
+    super.dispose();
   }
 
   @override
@@ -474,6 +488,28 @@ return n;})""";
   }
 
   /// İçerik yüksekliğini ölçer (telefon; yükleme bitince ve görseller yerleşince birkaç kez).
+  void _secimBasladi() {
+    if (!widget.otomatikYukseklik || masaustuDuzeni) return;
+    if (!_secimKipi) setState(() => _secimKipi = true);
+    _secimIzle?.cancel();
+    var bos = 0;
+    _secimIzle = Timer.periodic(const Duration(milliseconds: 700), (t) async {
+      final c = _k;
+      if (!mounted || c == null) return t.cancel();
+      Object? n;
+      try {
+        n = await c.evaluateJavascript(source: '(window.getSelection()||"").toString().length');
+      } catch (_) {}
+      final secili = n is num ? n > 0 : (n is String ? (int.tryParse(n) ?? 0) > 0 : false);
+      bos = secili ? 0 : bos + 1;
+      // İki ölçüm üst üste boşsa seçim bitti (tutamaç sürüklerken anlık boşluklar sayılmaz).
+      if (bos >= 2) {
+        t.cancel();
+        if (mounted && _secimKipi) setState(() => _secimKipi = false);
+      }
+    });
+  }
+
   Future<void> _olc(InAppWebViewController c) async {
     if (!widget.otomatikYukseklik) return;
     for (final bekle in const [0, 250, 900]) {
@@ -581,9 +617,17 @@ return n;})""";
                             child: Semantics(
                               label: 'İleti içeriği',
                               child: InAppWebView(
+                                gestureRecognizers: !oto || masaustuDuzeni
+                                    ? null
+                                    : _secimKipi
+                                    ? {Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer())}
+                                    : {Factory<LongPressGestureRecognizer>(() => LongPressGestureRecognizer())},
+                                onLongPressHitTestResult: (c, _) => _secimBasladi(),
                                 initialData: InAppWebViewInitialData(data: belge, mimeType: 'text/html', encoding: 'utf-8', baseUrl: WebUri('about:blank')),
                                 initialSettings: InAppWebViewSettings(
-                                  javaScriptEnabled: _yama,
+                                  // Telefonda yalnız seçim durumunu okumak için (evaluateJavascript); belgenin CSP'si
+                                  // (script-src 'none') ileti betiklerini yine çalıştırmaz.
+                                  javaScriptEnabled: _yama || (oto && !masaustuDuzeni),
                                   javaScriptCanOpenWindowsAutomatically: false,
                                   useShouldOverrideUrlLoading: true,
                                   blockNetworkLoads: true,

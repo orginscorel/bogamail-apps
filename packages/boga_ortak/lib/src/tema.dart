@@ -242,6 +242,12 @@ ThemeData temaKur(Brightness parlaklik) {
       ),
     ),
     dividerTheme: DividerThemeData(color: r.kenar.withValues(alpha: .6), space: 1, thickness: .6),
+    // Seçilen metin her iki temada açıkça görünsün (ileti okuma, sohbet); tutamaçlar ana renkte.
+    textSelectionTheme: TextSelectionThemeData(
+      selectionColor: r.birincil.withValues(alpha: r.koyu ? .45 : .32),
+      selectionHandleColor: r.birincil,
+      cursorColor: r.birincil,
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: r.ic,

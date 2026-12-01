@@ -1,3 +1,9 @@
+## 1.7.10
+
+**Posta — Telefonda ileti metnini seçme**
+- İleti görünümünde (HTML iletiler) uzun basarak başlatılan seçim artık genişletilebilir: tutamaçlar sürüklenir, seçim sayfayı kaydırmadan uzatılır, Kopyala / Paylaş menüsü açılır. Önceden sürükleme dıştaki listeye gittiği için yalnızca dokunulan kelime seçili kalıyordu. Seçim kalkınca (boş yere dokununca) konuşma eskisi gibi kaydırılır.
+- Seçilen metin her iki temada belirgin renkte görünür; tutamaçlar ana renktedir (posta, sohbet ve diğer seçilebilir metinler).
+
 ## 1.7.9
 
 **Posta ve Yönetim — Demo kipi (App Store incelemesi) hatasız**
