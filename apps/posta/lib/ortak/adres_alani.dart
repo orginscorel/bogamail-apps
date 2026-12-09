@@ -79,6 +79,7 @@ class _AdresAlaniState extends State<AdresAlani> {
   final _odak = FocusNode();
   List<Oneri> _oneriler = const [];
   Timer? _bekle;
+  Timer? _kapat;
   int _istek = 0;
   bool _hata = false;
 
@@ -87,13 +88,21 @@ class _AdresAlaniState extends State<AdresAlani> {
     super.initState();
     widget.denetci.addListener(_yenile);
     _odak.addListener(() {
-      if (!_odak.hasFocus) {
+      if (_odak.hasFocus) {
+        _kapat?.cancel();
+        return;
+      }
+      // Odak başka sebeple de gidebilir (ör. dokunuş sırasında): öneriye basan parmak kalkana kadar liste dursun;
+      // dokunuş bir öneriyi eklediyse metin zaten boştur.
+      _kapat?.cancel();
+      _kapat = Timer(const Duration(milliseconds: 250), () {
+        if (!mounted || _odak.hasFocus) return;
         final ok = widget.denetci.isle();
         setState(() {
           _hata = !ok;
           _oneriler = const [];
         });
-      }
+      });
     });
   }
 
@@ -101,6 +110,7 @@ class _AdresAlaniState extends State<AdresAlani> {
   void dispose() {
     widget.denetci.removeListener(_yenile);
     _bekle?.cancel();
+    _kapat?.cancel();
     _odak.dispose();
     super.dispose();
   }
@@ -232,30 +242,39 @@ class _AdresAlaniState extends State<AdresAlani> {
             child: Text('Geçersiz e-posta adresi', style: TextStyle(color: Marka.gul, fontSize: 12)),
           ),
         if (_oneriler.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.fromLTRB(60, 0, 12, 6),
-            decoration: BoxDecoration(
-              color: r.kart,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: r.kenar),
-              boxShadow: r.golge,
-            ),
-            child: Column(
-              children: [
-                for (final o in _oneriler)
-                  ListTile(
-                    dense: true,
-                    leading: Avatar(o.ad.isEmpty ? o.eposta : o.ad, boyut: 32, tohum: o.eposta),
-                    title: Text(o.ad.isEmpty ? o.eposta : o.ad, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: o.ad.isEmpty ? null : Text(o.eposta, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: o.kaynak == 'colleague' ? Rozet('Kurum', renk: Marka.mavi) : null,
-                    onTap: () {
-                      d.ekle(o.adres);
-                      setState(() => _oneriler = const []);
-                      _odak.requestFocus();
-                    },
-                  ),
-              ],
+          // Öneri listesi alanın dokunma bölgesinin parçası: fare/trackpad ile (Mac, iPad) basınca alan odağı
+          // kaybetmesin; yoksa yazılan "kadir" geçersiz adres sayılıp liste dokunuş bitmeden kapanıyordu.
+          TextFieldTapRegion(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(60, 0, 12, 6),
+              decoration: BoxDecoration(
+                color: r.kart,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: r.kenar),
+                boxShadow: r.golge,
+              ),
+              clipBehavior: Clip.antiAlias,
+              // Satırların dokunma efekti kartın üstünde görünsün (ListTile en yakın Material'a çizer).
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  children: [
+                    for (final o in _oneriler)
+                      ListTile(
+                        dense: true,
+                        leading: Avatar(o.ad.isEmpty ? o.eposta : o.ad, boyut: 32, tohum: o.eposta),
+                        title: Text(o.ad.isEmpty ? o.eposta : o.ad, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: o.ad.isEmpty ? null : Text(o.eposta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: o.kaynak == 'colleague' ? Rozet('Kurum', renk: Marka.mavi) : null,
+                        onTap: () {
+                          d.ekle(o.adres);
+                          setState(() => _oneriler = const []);
+                          _odak.requestFocus();
+                        },
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
       ],

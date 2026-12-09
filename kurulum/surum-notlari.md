@@ -1,3 +1,10 @@
+## 1.7.11
+
+**Posta — Alıcı önerisini seçme (İlet / Yeni ileti / Yanıtla)**
+- Kime / Bilgi / Gizli alanına ad yazınca (ör. "kadir") çıkan kişi önerisine basınca alıcı eklenmiyordu: fare ya da trackpad ile (Mac uygulaması, iPad) basıldığı anda alan odağı kaybediyor, yazılan metin geçersiz adres sayılıyor ve liste dokunuş bitmeden kapanıyordu. Öneri listesi artık alanın dokunma bölgesinin parçası; odak başka bir sebeple gitse de liste dokunuş bitene kadar kısa süre açık kalır.
+- Öneri satırlarına basınca dokunma efekti görünür.
+- Test: `test/adres_oneri_test.dart` (iOS/Android dokunma, macOS ve iPad fare ile İlet ekranında öneri seçimi).
+
 ## 1.7.10
 
 **Posta — Telefonda ileti metnini seçme**
