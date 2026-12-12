@@ -93,7 +93,7 @@ class _SifreAlaniState extends State<SifreAlani> {
     decoration: InputDecoration(
       labelText: widget.etiket,
       errorText: widget.hata,
-      helperText: widget.hata == null ? 'En az 10 karakter. Kayıttan sonra yalnızca bir kez gösterilir.' : null,
+      helperText: widget.hata == null ? 'En az 8 karakter. Kayıttan sonra yalnızca bir kez gösterilir.' : null,
       suffixIcon: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -189,7 +189,7 @@ class _KutuOlusturDialogState extends State<KutuOlusturDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final hazir = _alanId != null && _yerel.text.trim().isNotEmpty && _sifre.text.length >= 10 && _kota != null && !_mesgul;
+    final hazir = _alanId != null && _yerel.text.trim().isNotEmpty && _sifre.text.length >= 8 && _kota != null && !_mesgul;
     return AlertDialog(
       title: Text('Yeni posta kutusu', style: gosterim(19, agirlik: FontWeight.w600)),
       content: SizedBox(
