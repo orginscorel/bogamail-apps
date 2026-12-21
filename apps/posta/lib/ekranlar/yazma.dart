@@ -229,6 +229,10 @@ class _YazmaEkraniState extends State<YazmaEkrani> {
   String? _kayitDurumu;
   DateTime? _kayitAni;
 
+  /// Yeni eklerin yüklenme oranı (0–1; taslak kaydı sürerken), son kayıt hatasının nedeni.
+  double? _yukleme;
+  String? _kayitHatasi;
+
   void _otoKur() {
     if (_bitti) return;
     _otoZaman?.cancel();
@@ -243,10 +247,22 @@ class _YazmaEkraniState extends State<YazmaEkrani> {
 
   Future<void> _sessizKaydet() async {
     if (_bitti || !mounted) return;
-    setState(() => _kayitDurumu = 'kaydediliyor');
+    final ekVar = _yerel.isNotEmpty;
+    setState(() {
+      _kayitDurumu = 'kaydediliyor';
+      _kayitHatasi = null;
+      if (ekVar) _yukleme = 0;
+    });
     try {
       final r = await _istek();
-      final id = await Posta.taslakKaydet(r);
+      final id = await Posta.taslakKaydet(
+        r,
+        ilerleme: ekVar
+            ? (a, t) {
+                if (mounted && t > 0) setState(() => _yukleme = a / t);
+              }
+            : null,
+      );
       if (_bitti) return;
       if (id.isNotEmpty) {
         _taslakId = id;
@@ -263,23 +279,49 @@ class _YazmaEkraniState extends State<YazmaEkrani> {
           _kayitDurumu = 'kaydedildi';
           _kayitAni = DateTime.now();
           _kirli = false;
+          _yukleme = null;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _kayitDurumu = 'hata');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _kayitDurumu = 'hata';
+          _kayitHatasi = e is GonderimHatasi ? e.mesaj : null;
+          _yukleme = null;
+        });
+      }
     }
+  }
+
+  /// Başarısız taslak kaydını / ek yüklemesini hemen yeniden dener.
+  void _kayditTekrarla() {
+    if (_bitti || _mesgul) return;
+    _kirli = true;
+    _otoKaydet();
   }
 
   Widget? _kayitGostergesi(BuildContext context) {
     final r = context.r;
     final st = TextStyle(fontSize: 11.5, color: _kayitDurumu == 'hata' ? Marka.gul : r.silik, fontWeight: FontWeight.w400);
     return switch (_kayitDurumu) {
-      'kaydediliyor' => Text('Kaydediliyor…', key: const ValueKey('taslak-durumu'), style: st),
-      'kaydedildi' => Text('Taslak kaydedildi ${DateFormat('HH:mm', 'tr_TR').format(_kayitAni!)}', key: const ValueKey('taslak-durumu'), style: st),
-      'hata' => Text(
-        Baglanti.ben.cevrimdisi.value ? 'Taslak kaydedilemedi (çevrimdışı)' : 'Taslak kaydedilemedi',
+      'kaydediliyor' => Text(
+        _yukleme != null ? 'Ekler yükleniyor %${(_yukleme! * 100).clamp(0, 100).round()}' : 'Kaydediliyor…',
         key: const ValueKey('taslak-durumu'),
         style: st,
+      ),
+      'kaydedildi' => Text('Taslak kaydedildi ${DateFormat('HH:mm', 'tr_TR').format(_kayitAni!)}', key: const ValueKey('taslak-durumu'), style: st),
+      'hata' => Tooltip(
+        key: const ValueKey('taslak-durumu'),
+        message: _kayitHatasi ?? 'Bağlantı sorunu',
+        child: GestureDetector(
+          onTap: _kayditTekrarla,
+          child: Text(
+            '${Baglanti.ben.cevrimdisi.value ? 'Taslak kaydedilemedi (çevrimdışı)' : 'Taslak kaydedilemedi'} · Tekrar dene',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: st.copyWith(decoration: TextDecoration.underline),
+          ),
+        ),
       ),
       _ => null,
     };
@@ -863,7 +905,13 @@ class _YazmaEkraniState extends State<YazmaEkrani> {
       _kirli = true;
       _hata = hatalar.isEmpty ? null : hatalar.join(' ');
     });
-    _otoKur();
+    // Ekler hemen taslağa yüklenir: kullanıcı gönderim anında sessiz bir bekleme yerine yüklemenin bittiğini görür.
+    if (_yerel.isNotEmpty) {
+      _otoZaman?.cancel();
+      _otoKaydet();
+    } else {
+      _otoKur();
+    }
   }
 
   // ---- arayüz ----
@@ -1237,7 +1285,15 @@ class _YazmaEkraniState extends State<YazmaEkrani> {
   Widget _ekler(Renkler r) {
     final oran = _azamiEk > 0 ? (_ekToplam / _azamiEk).clamp(0.0, 1.0) : 0.0;
     final kartlar = <Widget>[
-      for (final e in _yerel) _ekKarti(r, e.ad, icerikTuru(e.ad), e.boyut, () => setState(() => _yerel.remove(e))),
+      for (final e in _yerel)
+        _ekKarti(
+          r,
+          e.ad,
+          icerikTuru(e.ad),
+          e.boyut,
+          () => setState(() => _yerel.remove(e)),
+          durum: _yukleme != null ? 'yukleniyor' : (_kayitDurumu == 'hata' ? 'hata' : 'bekliyor'),
+        ),
       for (final e in _dahil)
         _ekKarti(
           r,
@@ -1296,8 +1352,50 @@ class _YazmaEkraniState extends State<YazmaEkrani> {
     );
   }
 
-  Widget _ekKarti(Renkler r, String ad, String tur, int boyut, VoidCallback kaldir) {
+  /// [durum]: yuklendi (sunucuda) | yukleniyor | bekliyor | hata.
+  Widget _ekKarti(Renkler r, String ad, String tur, int boyut, VoidCallback kaldir, {String durum = 'yuklendi'}) {
     final renk = ekRengi(tur, ad);
+    final alt = TextStyle(fontSize: 11.5, color: r.silik, fontFeatures: const [FontFeature.tabularFigures()]);
+    final Widget durumSatiri = switch (durum) {
+      'yukleniyor' => Row(
+        children: [
+          SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.6, color: r.vurgu)),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              'Yükleniyor %${((_yukleme ?? 0) * 100).clamp(0, 100).round()}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: alt.copyWith(color: r.vurgu),
+            ),
+          ),
+        ],
+      ),
+      'hata' => GestureDetector(
+        onTap: _kayditTekrarla,
+        child: Text(
+          'Yüklenemedi · Tekrar dene',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: alt.copyWith(color: Marka.gul, decoration: TextDecoration.underline),
+        ),
+      ),
+      'bekliyor' => Text('${boyutYaz(boyut)} · bekliyor', maxLines: 1, overflow: TextOverflow.ellipsis, style: alt),
+      _ => Row(
+        children: [
+          const Icon(Icons.check_circle, size: 12, color: Color(0xFF16A34A)),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              '${boyutYaz(boyut)} · Yüklendi',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: alt.copyWith(color: const Color(0xFF16A34A)),
+            ),
+          ),
+        ],
+      ),
+    };
     return Container(
       width: 220,
       padding: const EdgeInsets.fromLTRB(8, 8, 2, 8),
@@ -1326,7 +1424,7 @@ class _YazmaEkraniState extends State<YazmaEkrani> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: r.metin),
                 ),
-                Text(boyutYaz(boyut), style: TextStyle(fontSize: 11.5, color: r.silik)),
+                durumSatiri,
               ],
             ),
           ),

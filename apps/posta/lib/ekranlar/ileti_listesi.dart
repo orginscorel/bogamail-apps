@@ -332,11 +332,19 @@ class IletiListesiState extends State<IletiListesi> {
       if (!mounted || no != _istek) return;
       zamanLogu('liste (ağ)', sw);
       setState(() {
-        _ogeler = s.ogeler;
+        // Sessiz (canlı) yenileme en çok 200 iletiyi yeniden getirir: daha aşağı kaydırılmışsa kalan kısım korunur,
+        // yoksa liste 200'e kırpılır, kaydırma yeri sıçrar ve oradaki seçimler kaybolurdu.
+        if (sessiz && _ogeler.length > s.ogeler.length && s.ogeler.length >= boyut) {
+          final yeni = {for (final m in s.ogeler) m.id};
+          _ogeler = [...s.ogeler, ..._ogeler.skip(s.ogeler.length).where((m) => !yeni.contains(m.id))];
+        } else {
+          _ogeler = s.ogeler;
+        }
         _toplam = s.toplam;
         _yukleniyor = false;
         _hata = null;
-        _secim.removeWhere((id) => !_ogeler.any((m) => m.id == id));
+        final kalan = {for (final m in _ogeler) m.id};
+        _secim.removeWhere((id) => !kalan.contains(id));
       });
       Onyukleme.ben.iste(_ogeler, bas: _kaydirma.hasClients ? (_kaydirma.offset / 76).floor() : 0);
       if (_klasor?.rol == 'inbox' && _ogeler.isNotEmpty) {

@@ -423,8 +423,8 @@ class Posta {
   }
 
   /// Taslağı kaydeder; yeni taslak kimliğini döndürür (eski taslak sunucuda değiştirilir).
-  static Future<String> taslakKaydet(Map<String, dynamic> istek) async {
-    final v = await _yaz('/api/v1/mail/drafts', istek);
+  static Future<String> taslakKaydet(Map<String, dynamic> istek, {void Function(int, int)? ilerleme}) async {
+    final v = await _yaz('/api/v1/mail/drafts', istek, ilerleme: ilerleme);
     return v is Map ? '${v['id'] ?? ''}' : '';
   }
 

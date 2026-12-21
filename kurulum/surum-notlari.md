@@ -1,3 +1,15 @@
+## 1.7.12
+
+**Posta — Ek yükleme ve taslak kaydı**
+- Eklenen dosya hemen taslağa yüklenir; ek kartında "Yükleniyor %…", bitince "Yüklendi", başarısızsa "Yüklenemedi · Tekrar dene" görünür. Başlıkta taslak durumunun yanında yükleme yüzdesi gösterilir.
+- "Taslak kaydedilemedi" artık dokununca yeniden dener; nedeni ipucu olarak görünür. (Sunucu tarafında büyük ekli isteklerin 30 saniyede kesilmesi de giderildi.)
+
+**Posta — İleti listesi**
+- Canlı yenileme, 200'den fazla ileti yüklenmiş uzun listeyi 200'e kırpıyordu: kaydırma yeri sıçrıyor, aşağıdaki seçimler kayboluyordu. Yenileme artık yalnızca baştaki iletileri günceller, gerisini ve seçimi korur.
+
+**Yönetim**
+- Kutu şifresi en az 8 karakter (sunucuyla aynı).
+
 ## 1.7.11
 
 **Posta — Alıcı önerisini seçme (İlet / Yeni ileti / Yanıtla)**
